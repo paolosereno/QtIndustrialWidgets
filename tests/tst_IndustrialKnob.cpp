@@ -18,6 +18,7 @@
 #include "internal/RasterMargin.h"
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -72,7 +73,14 @@ ScaleLabels scaleLabelsAt(const IndustrialKnob &knob, const internal::KnobScaleG
         const QRectF rect = fm.boundingRect(text);
         const internal::LayoutRect box = internal::knobLabelBoxOnDevicePixel(
             geometry, knob.startAngle() + frac * knob.spanAngle(), rect.width(), rect.height(), knob.devicePixelRatioF());
-        const internal::TextInkBox ink = internal::measureCenteredTextInk(text, out.font, box.w, box.h, knob.devicePixelRatioF());
+        // Measured once per text, font and DPR, as the widget keeps them (#170): the box comes from the same metrics
+        static std::map<std::pair<QString, QString>, internal::TextInkBox> inks;
+        const std::pair<QString, QString> key(text, out.font.toString() + QString::number(knob.devicePixelRatioF()));
+        auto cached = inks.find(key);
+        if (cached == inks.end()) {
+            cached = inks.emplace(key, internal::measureCenteredTextInk(text, out.font, box.w, box.h, knob.devicePixelRatioF())).first;
+        }
+        const internal::TextInkBox ink = cached->second;
         out.texts.push_back(text);
         out.boxes.push_back(box);
         out.ink.push_back({box.x + box.w * 0.5 + ink.left, box.y + box.h * 0.5 + ink.top, ink.right - ink.left, ink.bottom - ink.top});
@@ -416,6 +424,8 @@ struct MinimumCase {
     int precision;
     const char *unit;
     int discreteSteps; // 0: continuous
+    bool pod = true;   // The value display
+    double span = 270.0;
 };
 const MinimumCase kMinimumCases[] = {
     {"0-100 %", 0.0, 100.0, 0, "%", 0},
@@ -423,6 +433,13 @@ const MinimumCase kMinimumCases[] = {
     {"-1000-1000 bar, 2 decimals", -1000.0, 1000.0, 2, "bar", 0},
     {"-1000-1000 kilopascal, 2 decimals", -1000.0, 1000.0, 2, "kilopascal", 0},
     {"discrete 5", 0.0, 100.0, 0, "%", 5},
+};
+// The configurations of the table of minima of #226: those above, the four-digit range without the pod, and the full
+// turn, where the labels next to 6 o'clock meet the pod
+const MinimumCase kTableCases[] = {
+    kMinimumCases[0], kMinimumCases[1], kMinimumCases[2], kMinimumCases[3], kMinimumCases[4],
+    {"0-8000 RPM, no pod", 0.0, 8000.0, 0, "RPM", 0, false},
+    {"0-100 %, full turn", 0.0, 100.0, 0, "%", 0, true, 360.0},
 };
 // Sizes from minimumSizeHint(): the minimum, one side only, both, and much wider or taller than the proportions of
 // the minimum
@@ -449,6 +466,8 @@ void configureMinimumCase(IndustrialKnob &knob, const MinimumCase &c, const QStr
         knob.setMode(IndustrialKnob::KnobMode::Discrete);
         knob.setDiscreteSteps(c.discreteSteps);
     }
+    knob.setValueDisplayVisible(c.pod);
+    knob.setSpanAngle(c.span);
 }
 
 void addMinimumRows()
@@ -568,6 +587,75 @@ double distanceToRect(const QPointF &p, const QRectF &r)
 constexpr double kTickGap = 4.0; // Between the end of the ticks and the box of a label (as the Compass, #226)
 constexpr double kTickCap = 0.8; // The ticks end 0.8 px past the scale radius: round cap of the 1.6 px pen
 
+// #226: the search of the dial radius and of the minimum as they were before their optimisation (e94f528), kept here as
+// the reference the optimised search is checked against: the radius from the top in steps of 0.5 px down to half of
+// the full one, and at every width both the height of the minimum and the height from which the dial no longer grows
+namespace reference {
+
+internal::KnobScaleGeometry fittedGeometry(const IndustrialKnob &knob, int width, int height)
+{
+    const std::optional<internal::LayoutRect> keepOut = podKeepOutAt(knob, width, height);
+    const auto fits = [&](const internal::KnobScaleGeometry &g) {
+        return internal::knobLabelsInside(drawnInk(scaleLabelsAt(knob, g)), width, height, keepOut ? &*keepOut : nullptr);
+    };
+    const internal::KnobScaleGeometry full = internal::knobScaleGeometry(width, height);
+    if (fits(full)) return full;
+    const double smallest = full.radius * internal::kKnobMinimumRadiusRatio;
+    for (double radius = std::floor(full.radius * 2.0) * 0.5; radius >= smallest; radius -= 0.5) {
+        const internal::KnobScaleGeometry g = internal::knobGeometryOfRadius(full.centerX, full.centerY, radius);
+        if (fits(g)) return g;
+    }
+    return internal::knobGeometryOfRadius(full.centerX, full.centerY, smallest);
+}
+
+bool keepsTheEnds(const IndustrialKnob &knob, int width, int height, bool lastRequired)
+{
+    const ScaleLabels labels = scaleLabelsAt(knob, fittedGeometry(knob, width, height));
+    const std::vector<int> &drawn = labels.selection.drawn;
+    const auto shown = [&](int i) { return std::find(drawn.begin(), drawn.end(), i) != drawn.end(); };
+    const std::optional<internal::LayoutRect> keepOut = podKeepOutAt(knob, width, height);
+    return shown(0) && (!lastRequired || shown(static_cast<int>(labels.boxes.size()) - 1))
+           && internal::knobLabelsInside(drawnInk(labels), width, height, keepOut ? &*keepOut : nullptr);
+}
+
+int minimumWidth(const IndustrialKnob &knob)
+{
+    constexpr int ceiling = 160;
+    constexpr int limit = 4096;
+    const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
+    const auto readoutFits = [&](int width) {
+        return !knob.isValueDisplayVisible() || readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, width));
+    };
+    const ScaleLabels preferred = scaleLabelsAt(knob, fittedGeometry(knob, ceiling, (ceiling * 9 + 7) / 8));
+    const std::vector<int> &drawn = preferred.selection.drawn;
+    const bool lastRequired =
+        std::find(drawn.begin(), drawn.end(), static_cast<int>(preferred.boxes.size()) - 1) != drawn.end();
+    const auto keeps = [&](int width) {
+        const int lowest = (width * 9 + 7) / 8;
+        const int tallest = std::max(lowest, static_cast<int>(std::ceil(width / internal::kKnobSideOfHeight)));
+        return readoutFits(width) && keepsTheEnds(knob, width, lowest, lastRequired)
+               && keepsTheEnds(knob, width, tallest, lastRequired);
+    };
+    if (!readoutFits(ceiling)) {
+        if (!readoutFits(limit)) return limit;
+        int low = ceiling;
+        int high = limit;
+        while (high - low > 1) {
+            const int mid = low + (high - low) / 2;
+            (readoutFits(mid) ? high : low) = mid;
+        }
+        int width = high;
+        while (width < limit && !keeps(width)) ++width;
+        return width;
+    }
+    if (!keeps(ceiling)) return ceiling;
+    int width = ceiling;
+    while (width > 80 && keeps(width - 1)) --width;
+    return width;
+}
+
+} // namespace reference
+
 // Device pixels that differ between two renders with two colours of one property
 QVector<QPoint> pixelsOf(IndustrialKnob &knob, const std::function<void(IndustrialKnob &, const QColor &)> &setColor)
 {
@@ -674,6 +762,7 @@ private Q_SLOTS:
     void sizeHintCoversTheMinimum();
     void minimumSearchStopsAtItsLimit();
     void repaintDoesNotMeasureTheReadoutAgain();
+    void searchEqualsTheReference();
 
     // #182, PR 2: read-only, value limits, mouse wheel
     void readOnlyIgnoresTheOperatorInput();
@@ -2457,6 +2546,45 @@ void tst_IndustrialKnob::repaintDoesNotMeasureTheReadoutAgain()
     knob.setValue(25.0);
     renderKnob(knob);
     QCOMPARE(IndustrialKnobTestAccess::readoutInkMeasureCount(knob), first + 1);
+}
+
+// #226: the optimised search gives the same minimum and, at every size, the same dial radius as the reference above,
+// on every configuration of the table with both fonts (and so at the four DPRs of the ctest runs): at every size the
+// search fitted the dial at, and at sizes from the minimum up as drawn
+void tst_IndustrialKnob::searchEqualsTheReference()
+{
+    for (const MinimumCase &c : kTableCases) {
+        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
+            IndustrialKnob knob;
+            configureMinimumCase(knob, c, font);
+            const QString name = QStringLiteral("%1, %2").arg(QLatin1String(c.name), font);
+            const QSize hint = knob.minimumSizeHint();
+            QVERIFY2(hint.width() == reference::minimumWidth(knob),
+                     qPrintable(name + QStringLiteral(": minimum %1, reference %2").arg(hint.width())
+                                           .arg(reference::minimumWidth(knob))));
+            // The radius at every size the search fitted the dial at
+            const auto fitted = internal::IndustrialKnobTestAccess::lastMinimumFitted(knob);
+            QVERIFY(!fitted.empty());
+            for (const auto &f : fitted) {
+                const double expected = reference::fittedGeometry(knob, f.width, f.height).radius;
+                QVERIFY2(f.radius == expected, qPrintable(name + QStringLiteral(", search at %1x%2: radius %3, reference %4")
+                                                                     .arg(f.width).arg(f.height).arg(f.radius, 0, 'g', 17)
+                                                                     .arg(expected, 0, 'g', 17)));
+            }
+            for (const QSize &extra : kMinimumExtras) {
+                for (const QSize &size : {hint + extra, QSize(hint.width() + extra.width(),
+                                                              static_cast<int>(std::ceil((hint.width() + extra.width())
+                                                                                         / internal::kKnobSideOfHeight)))}) {
+                    knob.resize(size);
+                    const double radius = internal::IndustrialKnobTestAccess::layout(knob).geometry.radius;
+                    const double expected = reference::fittedGeometry(knob, size.width(), size.height()).radius;
+                    QVERIFY2(radius == expected, qPrintable(name + QStringLiteral(", %1x%2: radius %3, reference %4")
+                                                                      .arg(size.width()).arg(size.height())
+                                                                      .arg(radius, 0, 'g', 17).arg(expected, 0, 'g', 17)));
+                }
+            }
+        }
+    }
 }
 
 QTEST_MAIN(tst_IndustrialKnob)

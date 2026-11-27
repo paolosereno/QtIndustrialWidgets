@@ -52,6 +52,9 @@ struct KnobScaleGeometry {
     int labelFontPx{7};      ///< Pixel size of the (bold) scale label font
 };
 
+/// Scale geometry of a knob dial of that centre and radius (#226: the radius search and its tests).
+KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius);
+
 /// Scale geometry of a knob of the given widget size, at the full radius.
 KnobScaleGeometry knobScaleGeometry(double width, double height);
 
@@ -64,6 +67,9 @@ inline constexpr double kKnobMinimumRadiusRatio = 0.5; ///< Smallest dial, as a 
 inline constexpr double kKnobSideOfHeight = 0.82;
 /// Free space between the end of the ticks and the box of a label (#226), as kTickGap of the Compass
 inline constexpr double kKnobTickGap = 4.0;
+
+/// knobLabelsInside() of one box.
+bool knobLabelInside(const LayoutRect &box, double width, double height, const LayoutRect *keepOut = nullptr);
 
 /// True if every box keeps kKnobEdgeMargin from the edge of a widget of that size and, with \a keepOut, does not
 /// overlap it (touching it is allowed).
@@ -81,6 +87,21 @@ bool knobLabelsInside(const std::vector<LayoutRect> &boxes, double width, double
 KnobScaleGeometry knobScaleGeometry(double width, double height, const KnobDrawnLabels &drawnLabels,
                                     const LayoutRect *keepOut = nullptr);
 
+/// The same search with the condition given directly (#226): the largest radius, from the full one down to half of it
+/// in steps of 0.5 px, at which \a fits holds; half of the full radius if it holds nowhere.
+KnobScaleGeometry knobScaleGeometryWhere(double width, double height,
+                                         const std::function<bool(const KnobScaleGeometry &)> &fits);
+
+/// The trigonometry of a label angle (#226), computed once per label by the search of the minimum: the same values as
+/// knobLabelRadius() and knobLabelBox() compute from the angle.
+struct KnobLabelAngle {
+    double absSin{0.0}; ///< |sin(angle)|
+    double absCos{0.0}; ///< |cos(angle)|
+    double cosRad{0.0}; ///< cos(angle - 90 degrees)
+    double sinRad{0.0}; ///< sin(angle - 90 degrees)
+};
+KnobLabelAngle knobLabelAngle(double angle);
+
 /// Distance of the centre of a w x h label box from the dial centre (#226): kKnobTickGap beyond the end of the ticks,
 /// plus the extent of the box along the radius at \a angle degrees, |sin|·w/2 + |cos|·h/2.
 double knobLabelRadius(const KnobScaleGeometry &geometry, double angle, double w, double h);
@@ -91,6 +112,9 @@ LayoutRect knobLabelBox(const KnobScaleGeometry &geometry, double angle, double 
 /// knobLabelBox() with its centre on a device pixel, where measureCenteredTextInk() measures the ink of a label. Each
 /// coordinate of the centre is rounded away from the dial centre, so the box never comes closer to the ticks (#226).
 LayoutRect knobLabelBoxOnDevicePixel(const KnobScaleGeometry &geometry, double angle, double w, double h, double dpr);
+/// The same from the trigonometry of the angle (knobLabelAngle()).
+LayoutRect knobLabelBoxOnDevicePixel(const KnobScaleGeometry &geometry, const KnobLabelAngle &angle, double w, double h,
+                                     double dpr);
 
 /// The same box with its centre on a device pixel, where measureCenteredTextInk() measures the ink of a label.
 LayoutRect labelBoxOnDevicePixel(const LayoutRect &box, double dpr);
@@ -122,6 +146,13 @@ struct RadialScaleLabels {
  * boxes nothing is drawn. A non-finite \a minGap is treated as 0.
  */
 RadialScaleLabels layoutRadialScaleLabels(const std::vector<LayoutRect> &boxes, double minGap);
+
+/// The steps of layoutRadialScaleLabels() (#226, for a search that needs only part of the selection): the gap it
+/// keeps for \a minGap, whether the last label clashes with the first, and whether every \a d-th label keeps the gap
+/// (\a drawn receives those labels).
+double radialScaleLabelGap(double minGap);
+bool radialScaleEndsClash(const std::vector<LayoutRect> &boxes, double gap);
+bool radialScaleStepFits(const std::vector<LayoutRect> &boxes, double gap, bool endsClash, int d, std::vector<int> &drawn);
 
 /// Input of layoutDigitalPod().
 struct PodLayoutInput {

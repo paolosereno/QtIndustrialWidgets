@@ -29,8 +29,6 @@ RadialScaleGeometry radialScaleGeometry(double side)
     return g;
 }
 
-namespace {
-
 KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius)
 {
     KnobScaleGeometry g;
@@ -42,32 +40,42 @@ KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double ra
     return g;
 }
 
-} // namespace
-
 KnobScaleGeometry knobScaleGeometry(double width, double height)
 {
     const double side = std::min(width, height * kKnobSideOfHeight);
     return knobGeometryOfRadius(width * 0.5, side * 0.5 + 4.0, side * 0.5 - 4.0);
 }
 
+bool knobLabelInside(const LayoutRect &box, double width, double height, const LayoutRect *keepOut)
+{
+    const bool clear = !keepOut || box.right() <= keepOut->x || box.x >= keepOut->right() || box.bottom() <= keepOut->y
+                       || box.y >= keepOut->bottom();
+    return clear && box.x >= kKnobEdgeMargin && box.y >= kKnobEdgeMargin && box.right() <= width - kKnobEdgeMargin
+           && box.bottom() <= height - kKnobEdgeMargin;
+}
+
 bool knobLabelsInside(const std::vector<LayoutRect> &boxes, double width, double height, const LayoutRect *keepOut)
 {
-    return std::all_of(boxes.begin(), boxes.end(), [&](const LayoutRect &box) {
-        const bool clear = !keepOut || box.right() <= keepOut->x || box.x >= keepOut->right()
-                           || box.bottom() <= keepOut->y || box.y >= keepOut->bottom();
-        return clear && box.x >= kKnobEdgeMargin && box.y >= kKnobEdgeMargin && box.right() <= width - kKnobEdgeMargin
-               && box.bottom() <= height - kKnobEdgeMargin;
-    });
+    return std::all_of(boxes.begin(), boxes.end(),
+                       [&](const LayoutRect &box) { return knobLabelInside(box, width, height, keepOut); });
 }
 
 KnobScaleGeometry knobScaleGeometry(double width, double height, const KnobDrawnLabels &drawnLabels,
                                     const LayoutRect *keepOut)
 {
-    const KnobScaleGeometry full = knobScaleGeometry(width, height);
     if (!drawnLabels) {
-        return full;
+        return knobScaleGeometry(width, height);
     }
-    if (knobLabelsInside(drawnLabels(full), width, height, keepOut)) {
+    return knobScaleGeometryWhere(width, height, [&](const KnobScaleGeometry &g) {
+        return knobLabelsInside(drawnLabels(g), width, height, keepOut);
+    });
+}
+
+KnobScaleGeometry knobScaleGeometryWhere(double width, double height,
+                                         const std::function<bool(const KnobScaleGeometry &)> &fits)
+{
+    const KnobScaleGeometry full = knobScaleGeometry(width, height);
+    if (fits(full)) {
         return full;
     }
     // From the top: the font and the labels drawn change in steps with the radius. On multiples of 0.5 px, not on
@@ -76,31 +84,54 @@ KnobScaleGeometry knobScaleGeometry(double width, double height, const KnobDrawn
     const double smallest = full.radius * kKnobMinimumRadiusRatio;
     for (double radius = std::floor(full.radius * 2.0) * 0.5; radius >= smallest; radius -= 0.5) {
         const KnobScaleGeometry g = knobGeometryOfRadius(full.centerX, full.centerY, radius);
-        if (knobLabelsInside(drawnLabels(g), width, height, keepOut)) {
+        if (fits(g)) {
             return g;
         }
     }
     return knobGeometryOfRadius(full.centerX, full.centerY, smallest);
 }
 
-double knobLabelRadius(const KnobScaleGeometry &geometry, double angle, double w, double h)
+KnobLabelAngle knobLabelAngle(double angle)
 {
     constexpr double degrees = 3.14159265358979323846 / 180.0;
-    return geometry.scaleRadius + kKnobTickGap + std::abs(std::sin(angle * degrees)) * w * 0.5
-           + std::abs(std::cos(angle * degrees)) * h * 0.5;
+    const double rad = (angle - 90.0) * degrees;
+    return {std::abs(std::sin(angle * degrees)), std::abs(std::cos(angle * degrees)), std::cos(rad), std::sin(rad)};
+}
+
+namespace {
+
+double knobLabelRadiusOf(const KnobScaleGeometry &geometry, const KnobLabelAngle &a, double w, double h)
+{
+    return geometry.scaleRadius + kKnobTickGap + a.absSin * w * 0.5 + a.absCos * h * 0.5;
+}
+
+LayoutRect knobLabelBoxOf(const KnobScaleGeometry &geometry, const KnobLabelAngle &a, double w, double h)
+{
+    const double r = knobLabelRadiusOf(geometry, a, w, h);
+    return {geometry.centerX + r * a.cosRad - w * 0.5, geometry.centerY + r * a.sinRad - h * 0.5, w, h};
+}
+
+} // namespace
+
+double knobLabelRadius(const KnobScaleGeometry &geometry, double angle, double w, double h)
+{
+    return knobLabelRadiusOf(geometry, knobLabelAngle(angle), w, h);
 }
 
 LayoutRect knobLabelBox(const KnobScaleGeometry &geometry, double angle, double w, double h)
 {
-    constexpr double degrees = 3.14159265358979323846 / 180.0;
-    const double rad = (angle - 90.0) * degrees;
-    const double r = knobLabelRadius(geometry, angle, w, h);
-    return {geometry.centerX + r * std::cos(rad) - w * 0.5, geometry.centerY + r * std::sin(rad) - h * 0.5, w, h};
+    return knobLabelBoxOf(geometry, knobLabelAngle(angle), w, h);
 }
 
 LayoutRect knobLabelBoxOnDevicePixel(const KnobScaleGeometry &geometry, double angle, double w, double h, double dpr)
 {
-    const LayoutRect box = knobLabelBox(geometry, angle, w, h);
+    return knobLabelBoxOnDevicePixel(geometry, knobLabelAngle(angle), w, h, dpr);
+}
+
+LayoutRect knobLabelBoxOnDevicePixel(const KnobScaleGeometry &geometry, const KnobLabelAngle &angle, double w, double h,
+                                     double dpr)
+{
+    const LayoutRect box = knobLabelBoxOf(geometry, angle, w, h);
     // Away from the dial centre along each axis; on the axis through the centre, to the nearest pixel
     const auto away = [dpr](double value, double from) {
         constexpr double kOnTheAxis = 1e-9;
@@ -135,6 +166,38 @@ double layoutRectGap(const LayoutRect &a, const LayoutRect &b)
     return std::isfinite(gap) ? gap : -std::numeric_limits<double>::infinity();
 }
 
+double radialScaleLabelGap(double minGap)
+{
+    return std::isfinite(minGap) ? minGap : 0.0;
+}
+
+bool radialScaleEndsClash(const std::vector<LayoutRect> &boxes, double gap)
+{
+    // On a span of 360 degrees or more the last label lies on (or near) the first one
+    return boxes.size() > 1 && layoutRectGap(boxes.front(), boxes.back()) < gap;
+}
+
+bool radialScaleStepFits(const std::vector<LayoutRect> &boxes, double gap, bool endsClash, int d, std::vector<int> &drawn)
+{
+    const int n = static_cast<int>(boxes.size()) - 1;
+    auto box = [&](int i) -> const LayoutRect & { return boxes[static_cast<size_t>(i)]; };
+    drawn.clear();
+    for (int i = 0; i <= n; i += d) {
+        if (i == n && endsClash) {
+            continue;
+        }
+        drawn.push_back(i);
+    }
+    for (size_t a = 0; a < drawn.size(); ++a) {
+        for (size_t b = a + 1; b < drawn.size(); ++b) {
+            if (layoutRectGap(box(drawn[a]), box(drawn[b])) < gap) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 RadialScaleLabels layoutRadialScaleLabels(const std::vector<LayoutRect> &boxes, double minGap)
 {
     RadialScaleLabels out;
@@ -147,33 +210,18 @@ RadialScaleLabels layoutRadialScaleLabels(const std::vector<LayoutRect> &boxes, 
         out.drawn = {0};
         return out;
     }
-    const double gap = std::isfinite(minGap) ? minGap : 0.0;
-    auto box = [&](int i) { return boxes[static_cast<size_t>(i)]; };
-    // On a span of 360 degrees or more the last label lies on (or near) the first one
-    const bool endsClash = layoutRectGap(box(0), box(n)) < gap;
+    const double gap = radialScaleLabelGap(minGap);
+    const bool endsClash = radialScaleEndsClash(boxes, gap);
 
     // Smallest divisor of n whose labels all keep the gap; with d = n only the first label (and
     // the last one unless it clashes with it) remains, which always fits
+    std::vector<int> drawn;
+    drawn.reserve(static_cast<size_t>(n) + 1);
     for (int d = 1; d <= n; ++d) {
         if (n % d != 0) {
             continue;
         }
-        std::vector<int> drawn;
-        for (int i = 0; i <= n; i += d) {
-            if (i == n && endsClash) {
-                continue;
-            }
-            drawn.push_back(i);
-        }
-        bool fits = true;
-        for (size_t a = 0; a < drawn.size() && fits; ++a) {
-            for (size_t b = a + 1; b < drawn.size(); ++b) {
-                if (layoutRectGap(box(drawn[a]), box(drawn[b])) < gap) {
-                    fits = false;
-                    break;
-                }
-            }
-        }
+        const bool fits = radialScaleStepFits(boxes, gap, endsClash, d, drawn);
         if (fits || d == n) {
             out.step = d;
             out.drawn = drawn;

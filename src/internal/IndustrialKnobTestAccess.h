@@ -31,6 +31,11 @@ public:
         knob.d_ptr->minimumSizeChanged(&knob);
     }
 
+    // #226: every size the last search of minimumSizeHint() fitted the dial at, with the radius it found there
+    static std::vector<IndustrialKnobPrivate::FittedSize> lastMinimumFitted(const IndustrialKnob &knob) {
+        return knob.d_ptr->m_lastMinimumFitted;
+    }
+
     // The real text measures of the last computation of minimumSizeHint(); empty without the table
     static std::vector<TextMetricsTable::Measure> lastMinimumMeasures(const IndustrialKnob &knob) {
         return knob.d_ptr->m_lastMinimumMeasures;

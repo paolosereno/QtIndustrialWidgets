@@ -167,10 +167,40 @@ public:
     std::vector<QString> labelTexts() const;
     // What the size search of minimumSizeHint() keeps for one computation (#184): the label texts, formatted once,
     // and the table of their measures, each taken once at each font size
+    // #226: a size the search of the minimum fitted the dial at, and the radius it found (IndustrialKnobTestAccess)
+    struct FittedSize {
+        int width{0};
+        int height{0};
+        double radius{0.0};
+    };
     struct MinimumMetrics {
         explicit MinimumMetrics(const QFont &labelFont) : table(labelFont) {}
         internal::TextMetricsTable table; // The widget font, bold, as labelsAt() draws the labels
         std::vector<QString> labelTexts;  // labelTexts(): the label of each tick
+        // #226: what the radius search needs of every label, taken once per computation: the trigonometry of its
+        // angle, and at each label font size its metric box and its ink around the centre of the box. The same
+        // values labelsAt() computes, without the texts
+        struct LabelSize {
+            double w{0.0};
+            double h{0.0};
+            bool inkMeasured{false}; // The ink is measured when first read (minimumLabelInk())
+            internal::TextInkBox ink;
+        };
+        struct LabelSizes {
+            std::vector<LabelSize> labels;
+            double minGap{0.0}; // scaleLabelMinGap() of the font height
+            QFont font;         // The label font at this pixel size
+            int pixelSize{0};
+        };
+        std::vector<internal::KnobLabelAngle> angles;
+        std::map<int, LabelSizes> sizes; // By label pixel size
+        std::vector<internal::LayoutRect> boxes; // Of the last minimumLabelsAt(), reused
+        std::vector<internal::LayoutRect> ink;
+        internal::RadialScaleLabels labels;
+        std::vector<int> divisors;       // Of the tick count, for minimumLabelsInside()
+        std::vector<char> divisorInside; // Whether the labels of each divisor lie inside
+        std::vector<signed char> labelInside; // Of each label in minimumLabelsInside(): -1 not known yet
+        std::vector<FittedSize> fitted;       // Every fittedGeometry() of the search, in order
     };
     MinimumMetrics minimumMetrics(const QFont &widgetFont) const;
     // Texts, boxes and selection of the labels at a geometry. With \a metrics (minimumSizeHint(), #184) the texts
@@ -178,6 +208,18 @@ public:
     ScaleLayout labelsAt(const internal::KnobScaleGeometry &geometry, const QFont &widgetFont, double dpr,
                          MinimumMetrics *metrics = nullptr) const;
     static std::vector<internal::LayoutRect> drawnInk(const ScaleLayout &layout);
+    // #226: the boxes, ink and selection of the labels at a geometry into \a metrics (boxes, ink, labels), as
+    // labelsAt() computes them with the same metrics; and whether the drawn ones lie inside the widget and out of
+    // \a keepOut, the condition of the radius search (the first label, always drawn, is checked first)
+    MinimumMetrics::LabelSizes &minimumLabelSizes(int pixelSize, const QFont &widgetFont, double dpr,
+                                                  MinimumMetrics &metrics) const;
+    const internal::TextInkBox &minimumLabelInk(MinimumMetrics::LabelSizes &sizes, size_t label, double dpr,
+                                                const MinimumMetrics &metrics) const;
+    void minimumLabelsAt(const internal::KnobScaleGeometry &geometry, const QFont &widgetFont, double dpr,
+                         MinimumMetrics &metrics) const;
+    bool minimumLabelsInside(const internal::KnobScaleGeometry &geometry, double width, double height,
+                             const internal::LayoutRect *keepOut, const QFont &widgetFont, double dpr,
+                             MinimumMetrics &metrics) const;
     // The geometry the labels of this configuration need at a size; with \a pod (the value display visible, #226)
     // they also keep out of the pod
     internal::KnobScaleGeometry fittedGeometry(const QSize &size, const QFont &widgetFont, double dpr,
@@ -197,6 +239,7 @@ public:
     // the real measures of the table and the label texts formatted in the last computation of minimumSizeHint()
     bool m_minimumWithoutTable{false};
     mutable std::vector<internal::TextMetricsTable::Measure> m_lastMinimumMeasures;
+    mutable std::vector<FittedSize> m_lastMinimumFitted; // The sizes and radii of the last search (#226)
     mutable quint64 m_labelFormats{0}; // Labels formatted by labelTexts() so far
     mutable quint64 m_lastMinimumLabelFormats{0};
     // Clockwise from the start of the scale, in [0, 360), around the dial as it is drawn

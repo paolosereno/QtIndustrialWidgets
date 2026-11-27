@@ -78,7 +78,141 @@ IndustrialKnobPrivate::MinimumMetrics IndustrialKnobPrivate::minimumMetrics(cons
     labelFont.setBold(true); // as labelsAt() draws the labels
     MinimumMetrics metrics(labelFont);
     metrics.labelTexts = labelTexts();
+    const int ticks = tickCount();
+    for (int i = 0; i <= ticks; ++i) {
+        const double frac = static_cast<double>(i) / ticks;
+        metrics.angles.push_back(internal::knobLabelAngle(angleOf(m_minimum + frac * (m_maximum - m_minimum))));
+    }
     return metrics;
+}
+
+IndustrialKnobPrivate::MinimumMetrics::LabelSizes &
+IndustrialKnobPrivate::minimumLabelSizes(int pixelSize, const QFont &widgetFont, double dpr, MinimumMetrics &metrics) const
+{
+    auto found = metrics.sizes.find(pixelSize);
+    if (found != metrics.sizes.end()) return found->second;
+    if (m_labelInkDpr != dpr || m_labelInk.size() > kMaximumLabelInks) {
+        m_labelInk.clear();
+        m_labelInkDpr = dpr;
+    }
+    MinimumMetrics::LabelSizes sizes;
+    sizes.font = widgetFont;
+    sizes.font.setPixelSize(pixelSize);
+    sizes.font.setBold(true);
+    sizes.pixelSize = pixelSize;
+    for (const QString &text : metrics.labelTexts) {
+        const QRectF textRect = metrics.table.boundingRect(text, pixelSize);
+        sizes.labels.push_back({textRect.width(), textRect.height(), false, {}});
+    }
+    sizes.minGap = internal::scaleLabelMinGap(metrics.table.height(pixelSize));
+    return metrics.sizes.emplace(pixelSize, std::move(sizes)).first->second;
+}
+
+const internal::TextInkBox &IndustrialKnobPrivate::minimumLabelInk(MinimumMetrics::LabelSizes &sizes, size_t label,
+                                                                   double dpr, const MinimumMetrics &metrics) const
+{
+    MinimumMetrics::LabelSize &size = sizes.labels[label];
+    if (!size.inkMeasured) {
+        // Measured when a decision first reads it, once per computation (and kept in m_labelInk for the paint)
+        const QString &text = metrics.labelTexts[label];
+        const std::pair<QString, int> key(text, sizes.pixelSize);
+        auto ink = m_labelInk.find(key);
+        if (ink == m_labelInk.end()) {
+            ink = m_labelInk.emplace(key, internal::measureCenteredTextInk(text, sizes.font, size.w, size.h, dpr)).first;
+            ++m_labelInkMeasures;
+        }
+        size.ink = ink->second;
+        size.inkMeasured = true;
+    }
+    return size.ink;
+}
+
+namespace {
+
+internal::LayoutRect inkOfBox(const internal::LayoutRect &box, const internal::TextInkBox &ink)
+{
+    const double centerX = box.x + box.w * 0.5;
+    const double centerY = box.y + box.h * 0.5;
+    return {centerX + ink.left, centerY + ink.top, ink.right - ink.left, ink.bottom - ink.top};
+}
+
+} // namespace
+
+void IndustrialKnobPrivate::minimumLabelsAt(const internal::KnobScaleGeometry &geometry, const QFont &widgetFont,
+                                            double dpr, MinimumMetrics &metrics) const
+{
+    MinimumMetrics::LabelSizes &sizes = minimumLabelSizes(geometry.labelFontPx, widgetFont, dpr, metrics);
+    metrics.boxes.clear();
+    for (size_t i = 0; i < sizes.labels.size(); ++i) {
+        const MinimumMetrics::LabelSize &label = sizes.labels[i];
+        metrics.boxes.push_back(internal::knobLabelBoxOnDevicePixel(geometry, metrics.angles[i], label.w, label.h, dpr));
+    }
+    metrics.labels = internal::layoutRadialScaleLabels(metrics.boxes, sizes.minGap);
+    // The ink of the drawn labels only: the others are never read
+    metrics.ink.assign(sizes.labels.size(), internal::LayoutRect());
+    for (int i : metrics.labels.drawn) {
+        const size_t label = static_cast<size_t>(i);
+        metrics.ink[label] = inkOfBox(metrics.boxes[label], minimumLabelInk(sizes, label, dpr, metrics));
+    }
+}
+
+bool IndustrialKnobPrivate::minimumLabelsInside(const internal::KnobScaleGeometry &geometry, double width, double height,
+                                                const internal::LayoutRect *keepOut, const QFont &widgetFont,
+                                                double dpr, MinimumMetrics &metrics) const
+{
+    MinimumMetrics::LabelSizes &sizes = minimumLabelSizes(geometry.labelFontPx, widgetFont, dpr, metrics);
+    if (sizes.labels.empty()) return true;
+    metrics.boxes.clear();
+    for (size_t i = 0; i < sizes.labels.size(); ++i) {
+        const MinimumMetrics::LabelSize &label = sizes.labels[i];
+        metrics.boxes.push_back(internal::knobLabelBoxOnDevicePixel(geometry, metrics.angles[i], label.w, label.h, dpr));
+    }
+    // Whether the ink of a label lies inside, worked out (and its ink measured) when first needed
+    std::vector<signed char> &state = metrics.labelInside;
+    state.assign(sizes.labels.size(), -1);
+    const auto inside = [&](int i) {
+        const size_t label = static_cast<size_t>(i);
+        if (state[label] < 0) {
+            const internal::LayoutRect ink = inkOfBox(metrics.boxes[label], minimumLabelInk(sizes, label, dpr, metrics));
+            state[label] = internal::knobLabelInside(ink, width, height, keepOut) ? 1 : 0;
+        }
+        return state[label] != 0;
+    };
+    // The first label is drawn at every selection (layoutRadialScaleLabels()): outside, nothing else matters
+    if (!inside(0)) return false;
+    const int n = static_cast<int>(sizes.labels.size()) - 1;
+    // Every label inside: so are the drawn ones, whatever the selection
+    bool allInside = true;
+    for (int i = 1; i <= n && allInside; ++i) allInside = inside(i);
+    if (allInside) return true;
+    // The selection draws every d-th label for the smallest divisor d of n whose labels keep the gap, or d = n; the
+    // last label unless it clashes with the first. Walking the divisors up, the answer is known as soon as the
+    // selection stops there, or every divisor left draws a label outside, or none does
+    const double gap = internal::radialScaleLabelGap(sizes.minGap);
+    const bool endsClash = internal::radialScaleEndsClash(metrics.boxes, gap);
+    std::vector<int> &divisors = metrics.divisors;
+    std::vector<char> &clear = metrics.divisorInside;
+    divisors.clear();
+    clear.clear();
+    for (int d = 1; d <= n; ++d) {
+        if (n % d != 0) continue;
+        bool labelsClear = true;
+        for (int i = d; i <= n && labelsClear; i += d) {
+            if (i == n && endsClash) continue;
+            labelsClear = inside(i);
+        }
+        divisors.push_back(d);
+        clear.push_back(labelsClear ? 1 : 0);
+    }
+    for (size_t k = 0; k < divisors.size(); ++k) {
+        if (std::all_of(clear.begin() + static_cast<std::ptrdiff_t>(k), clear.end(), [&](char c) { return c == clear[k]; })) {
+            return clear[k] != 0;
+        }
+        if (internal::radialScaleStepFits(metrics.boxes, gap, endsClash, divisors[k], metrics.labels.drawn)) {
+            return clear[k] != 0;
+        }
+    }
+    return clear.back() != 0; // Not reached: the last divisor is n, where every divisor left agrees
 }
 
 IndustrialKnobPrivate::ScaleLayout IndustrialKnobPrivate::labelsAt(const internal::KnobScaleGeometry &geometry,
@@ -143,6 +277,15 @@ internal::KnobScaleGeometry IndustrialKnobPrivate::fittedGeometry(const QSize &s
                                                                   const QRectF *pod, MinimumMetrics *metrics) const
 {
     const internal::LayoutRect keepOut = pod ? podKeepOut(*pod) : internal::LayoutRect();
+    if (metrics) {
+        const internal::KnobScaleGeometry geometry =
+            internal::knobScaleGeometryWhere(size.width(), size.height(), [&](const internal::KnobScaleGeometry &g) {
+                return minimumLabelsInside(g, size.width(), size.height(), pod ? &keepOut : nullptr, widgetFont, dpr,
+                                           *metrics);
+            });
+        metrics->fitted.push_back({size.width(), size.height(), geometry.radius});
+        return geometry;
+    }
     return internal::knobScaleGeometry(
         size.width(), size.height(),
         [&](const internal::KnobScaleGeometry &g) { return drawnInk(labelsAt(g, widgetFont, dpr, metrics)); },
@@ -292,13 +435,25 @@ bool IndustrialKnobPrivate::widthKeepsScaleEnds(int width, bool lastLabelRequire
     for (const int height : {lowest, tallest}) {
         const QRectF pod = podRect(width, height, readout.podCap);
         const QRectF *keepOut = m_valueDisplayVisible ? &pod : nullptr;
-        const ScaleLayout layout =
-            labelsAt(fittedGeometry(QSize(width, height), widgetFont, dpr, keepOut, metrics), widgetFont, dpr, metrics);
-        const std::vector<int> &drawn = layout.labels.drawn;
-        auto shown = [&](int label) { return std::find(drawn.begin(), drawn.end(), label) != drawn.end(); };
+        const internal::KnobScaleGeometry geometry = fittedGeometry(QSize(width, height), widgetFont, dpr, keepOut, metrics);
         const internal::LayoutRect podOut = podKeepOut(pod);
-        if (!(shown(0) && (!lastLabelRequired || shown(tickCount()))
-              && internal::knobLabelsInside(drawnInk(layout), width, height, keepOut ? &podOut : nullptr))) {
+        std::vector<int> drawn;
+        bool inside = false;
+        if (metrics) {
+            minimumLabelsAt(geometry, widgetFont, dpr, *metrics);
+            drawn = metrics->labels.drawn;
+            inside = true;
+            for (int i : drawn) {
+                inside = inside && internal::knobLabelInside(metrics->ink[static_cast<size_t>(i)], width, height,
+                                                              keepOut ? &podOut : nullptr);
+            }
+        } else {
+            const ScaleLayout layout = labelsAt(geometry, widgetFont, dpr);
+            drawn = layout.labels.drawn;
+            inside = internal::knobLabelsInside(drawnInk(layout), width, height, keepOut ? &podOut : nullptr);
+        }
+        auto shown = [&](int label) { return std::find(drawn.begin(), drawn.end(), label) != drawn.end(); };
+        if (!(shown(0) && (!lastLabelRequired || shown(tickCount())) && inside)) {
             return false;
         }
     }
@@ -321,10 +476,15 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
         // Ends that lie on each other at the preferred size never both fit (#60, part b): the first one is drawn
         const QSize preferredSize(ceiling, minimumHeightOf(ceiling));
         const QRectF preferredPod = podRect(preferredSize.width(), preferredSize.height(), readout.podCap);
-        const ScaleLayout preferred = labelsAt(
-            fittedGeometry(preferredSize, widgetFont, dpr, m_valueDisplayVisible ? &preferredPod : nullptr, metrics),
-            widgetFont, dpr, metrics);
-        const std::vector<int> &drawn = preferred.labels.drawn;
+        const internal::KnobScaleGeometry preferredGeometry =
+            fittedGeometry(preferredSize, widgetFont, dpr, m_valueDisplayVisible ? &preferredPod : nullptr, metrics);
+        std::vector<int> drawn;
+        if (metrics) {
+            minimumLabelsAt(preferredGeometry, widgetFont, dpr, *metrics);
+            drawn = metrics->labels.drawn;
+        } else {
+            drawn = labelsAt(preferredGeometry, widgetFont, dpr).labels.drawn;
+        }
         const bool lastLabelRequired = std::find(drawn.begin(), drawn.end(), tickCount()) != drawn.end();
 
         // #226: a readout too wide for the pod at the ceiling: the smallest width above it at which the readout fits
@@ -361,6 +521,7 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
     };
     const int width = search();
     m_lastMinimumMeasures = minimum.table.measures();
+    m_lastMinimumFitted = std::move(minimum.fitted);
     m_lastMinimumLabelFormats = m_labelFormats - formatsBefore;
     return width;
 }
