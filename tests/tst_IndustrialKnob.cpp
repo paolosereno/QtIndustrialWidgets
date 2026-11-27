@@ -656,6 +656,38 @@ int minimumWidth(const IndustrialKnob &knob)
 
 } // namespace reference
 
+// #226: the regimes of the side of the state mark (stateMarkSide()): 45 % of the cap, the minimum of 12 px, 80 % of the
+// cap. The cap is 2 x 0.65 x 0.84 x 0.90 of the dial radius, as paintEvent() draws it
+enum class CapRegime { Proportional = 1, Minimum, Maximum };
+double capOfRadius(double radius)
+{
+    return 2.0 * radius * 0.65 * 0.84 * 0.90;
+}
+bool capInRegime(double cap, CapRegime regime)
+{
+    switch (regime) {
+    case CapRegime::Proportional: return 0.45 * cap >= 12.0;
+    case CapRegime::Minimum: return 0.45 * cap < 12.0 && 12.0 <= 0.80 * cap;
+    case CapRegime::Maximum: return 0.80 * cap < 12.0;
+    }
+    return false;
+}
+// The size at the edge of \a regime, at the proportions of minimumSizeHint() (height (9w + 7) / 8), from the test hook:
+// for 45 % the smallest width whose cap is in the regime, for the other two the largest. The knob is drawn there (knob
+// radius over 5 px, paintEvent()); an invalid size if there is none
+QSize sizeOfCapRegime(IndustrialKnob &knob, CapRegime regime)
+{
+    const bool upwards = regime == CapRegime::Proportional;
+    for (int step = 0; step <= 220 - 8; ++step) {
+        const int width = upwards ? 8 + step : 220 - step;
+        const QSize size(width, (width * 9 + 7) / 8);
+        knob.resize(size);
+        const double radius = internal::IndustrialKnobTestAccess::layout(knob).geometry.radius;
+        if (radius * 0.65 > 5.0 && capInRegime(capOfRadius(radius), regime)) return size;
+    }
+    return QSize();
+}
+
 // Device pixels that differ between two renders with two colours of one property
 QVector<QPoint> pixelsOf(IndustrialKnob &knob, const std::function<void(IndustrialKnob &, const QColor &)> &setColor)
 {
@@ -2820,18 +2852,30 @@ void tst_IndustrialKnob::readOnlyEndsTheRunningAction()
 
 void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
 {
-    QTest::addColumn<QSize>("size"); // QSize(): minimumSizeHint()
+    QTest::addColumn<QSize>("size"); // QSize(): minimumSizeHint(), or the size of the regime
+    QTest::addColumn<int>("regime"); // 0: the size given; else the size found for that regime of the mark (CapRegime)
     QTest::addColumn<double>("value");
     QTest::addColumn<bool>("disabled"); // false: the padlock of read-only
-    // Under the minimum size: 64x72 has a cap of 27 px (45 % = 12.2 px), 48x54 of 20 px, where 45 % is under the
-    // 12 px of the minimum mark, and 32x36 of 14 px, where 12 px is over 80 % of the cap
-    for (const QSize size : {QSize(220, 240), QSize(160, 180), QSize(), QSize(64, 72), QSize(48, 54), QSize(32, 36)}) {
-        const QString name = size.isValid() ? QStringLiteral("%1x%2").arg(size.width()).arg(size.height()) : QStringLiteral("minimum");
+    // The three regimes of the side of the mark, at sizes found through the test hook (#226: the dial radius depends
+    // on the labels, so a fixed size can move from one regime to another): 45 % of the cap, the minimum of 12 px, and
+    // 80 % of the cap, under the minimum size of the knob
+    struct Row {
+        const char *name;
+        QSize size;
+        int regime;
+    };
+    const Row rows[] = {{"220x240", QSize(220, 240), 0},
+                        {"160x180", QSize(160, 180), 0},
+                        {"minimum", QSize(), 0},
+                        {"45 % of the cap", QSize(), static_cast<int>(CapRegime::Proportional)},
+                        {"12 px", QSize(), static_cast<int>(CapRegime::Minimum)},
+                        {"80 % of the cap", QSize(), static_cast<int>(CapRegime::Maximum)}};
+    for (const Row &row : rows) {
         // 63.15: the pointer towards an upper corner of the padlock
         for (const double value : {0.0, 50.0, 63.15, 100.0}) {
             for (const bool disabled : {false, true}) {
-                QTest::addRow("%s, value %g, %s", qPrintable(name), value, disabled ? "disabled" : "read-only")
-                    << size << value << disabled;
+                QTest::addRow("%s, value %g, %s", row.name, value, disabled ? "disabled" : "read-only")
+                    << row.size << row.regime << value << disabled;
             }
         }
     }
@@ -2845,6 +2889,7 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
 void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
 {
     QFETCH(QSize, size);
+    QFETCH(int, regime);
     QFETCH(double, value);
     QFETCH(bool, disabled);
 
@@ -2853,6 +2898,10 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
     knob.setValueDisplayVisible(false);
     // No focus: a disable takes the focus away, and with it the focus ring, which is not what is checked here
     knob.setFocusPolicy(Qt::NoFocus);
+    if (regime != 0) {
+        size = sizeOfCapRegime(knob, static_cast<CapRegime>(regime));
+        QVERIFY2(size.isValid(), "no size of the knob, drawn, has a cap in that regime");
+    }
     knob.resize(size.isValid() ? size : knob.minimumSizeHint());
     knob.show();
     QVERIFY(QTest::qWaitForWindowExposed(&knob));
@@ -2888,6 +2937,12 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
     const double cap = 2.0 * dial.grip * 0.84 * 0.90;
     const double side = std::min(std::max(0.45 * cap, 12.0), 0.80 * cap);
     const std::pair<QPointF, double> disc = internal::IndustrialKnobTestAccess::stateMarkDisc(knob);
+    if (regime != 0) {
+        const double hookCap = capOfRadius(internal::IndustrialKnobTestAccess::layout(knob).geometry.radius);
+        QVERIFY2(capInRegime(hookCap, static_cast<CapRegime>(regime)),
+                 qPrintable(QStringLiteral("%1x%2: cap %3 out of the regime").arg(knob.width()).arg(knob.height()).arg(hookCap)));
+        qInfo("%dx%d: cap %.2f px (from the pixels %.2f)", knob.width(), knob.height(), hookCap, cap);
+    }
     const QPointF centre = disc.first;
     const double discRadius = disc.second;
     QVERIFY2(std::hypot(centre.x() - dial.center.x(), centre.y() - dial.center.y()) < 1.0, "the disc is not at the centre");
