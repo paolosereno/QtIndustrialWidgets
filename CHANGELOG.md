@@ -84,9 +84,13 @@ Behaviour changes that can reach code using the library. The entries below give 
   `Compass` tests are wider, as approved: the fill of a ring label's box to within `kLabelFill + kRasterMargin` on
   every platform, and the readout centred to within 3 device px at a fractional DPR on Windows with every font. The
   family row of `tst_RadialGauge::minimumTableNotKeptAcrossComputations` takes a family for which the minimum
-  differs. `tst_LinearGauge::scaleLabelsReadable` groups the label ink by the labels the gauge drew (a test hook)
-  instead of the gaps of a reference image, which full hinting rasterized differently from one process to another.
-  See [ci.yml](.github/workflows/ci.yml).
+  differs. The `LinearGauge` scale label tests no longer compare with the same text drawn alone on an image, which
+  full hinting rasterized differently from one process to another: `scaleLabelsReadable`,
+  `scaleLabelsFollowThePrecision` and `verticalEndLabelsCentredOnTicks` group the label ink by the labels the gauge
+  drew (a test hook); the last label is whole when its laid-out box is inside the widget, clear of the display and of
+  the end of the scale, its ink touches neither the image edge nor the display, and the centre of its ink is within
+  `kRasterMargin` of the centre of the tight box of its text; `scaleLabelsFollowThePrecision` checks the texts drawn
+  against `scaleLabelTexts()`. See [ci.yml](.github/workflows/ci.yml).
 - **The Designer plugin in CI: warnings as errors and Windows** (#245): the job that installs the plugin into Qt's
   prefix configures with `CMAKE_COMPILE_WARNING_AS_ERROR=ON`, and the Windows job builds the plugin with MSVC and runs
   `tst_DesignerPlugin`; it fails if the plugin is not built. See [ci.yml](.github/workflows/ci.yml).
