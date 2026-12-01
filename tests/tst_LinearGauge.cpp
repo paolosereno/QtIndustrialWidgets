@@ -228,6 +228,10 @@ QVector<Run> groupIntoLabels(const QVector<Run> &runs, double maxInnerGap)
     return labels;
 }
 
+// The rasterization margin of the widgets (docs/widgets.md; kRasterMargin of Compass, #226): 1 logical px allowed
+// between the drawn ink of a text and its measured box
+constexpr double kRasterMargin = 1.0;
+
 // #274: the ink of each scale label, from the labels the gauge drew (LinearGaugeTestAccess): every run of label pixels
 // goes to the label whose laid-out box it overlaps, or else to the nearest box. A run that overlaps the boxes of two
 // labels is ink of both, merged: \a error names it. The labels come in increasing coordinate order. Grouping by the
@@ -966,7 +970,20 @@ void tst_LinearGauge::scaleLabelsReadable()
                                                 .arg(x).arg(y)));
         }
     }
-    qInfo("%d labels; last label ink %.1f px, box %s", int(labels.size()), last.end - last.start, qPrintable(boxText()));
+    // (iii) Its ink is where the text is: the centre of the ink along the scale is within kRasterMargin of the centre of
+    // tightBoundingRect() of the text at its origin (LinearGaugeTestAccess), so a part of the label cut off inside the
+    // widget moves it. Not the centre of the box of the layout: boundingRect() has asymmetric side bearings. Measured
+    // in the CI probe of #274, largest distance of the centres: Linux 0.70 px, macOS 0.60 px, Windows 0.50 px
+    const QRectF tight = QFontMetricsF(font).tightBoundingRect(drawn.back().text).translated(drawn.back().origin);
+    const double tightCentre = horizontal ? tight.center().x() : tight.center().y();
+    const double inkCentre = (last.start + last.end) * 0.5;
+    QVERIFY2(std::abs(inkCentre - tightCentre) <= kRasterMargin,
+             qPrintable(QStringLiteral("last label '%1': ink %2-%3 px, its text %4-%5 px: cut")
+                            .arg(drawn.back().text).arg(last.start, 0, 'f', 2).arg(last.end, 0, 'f', 2)
+                            .arg(horizontal ? tight.left() : tight.top(), 0, 'f', 2)
+                            .arg(horizontal ? tight.right() : tight.bottom(), 0, 'f', 2)));
+    qInfo("%d labels; last label ink %.1f px, box %s; ink centre %.2f px from the text centre", int(labels.size()),
+          last.end - last.start, qPrintable(boxText()), inkCentre - tightCentre);
     // (d) no label pixel on the digital display pod, border included
     for (int y = qFloor(pod.top() * dpr); y < qCeil(pod.bottom() * dpr); ++y) {
         for (int x = qFloor(pod.left() * dpr); x < qCeil(pod.right() * dpr); ++x) {

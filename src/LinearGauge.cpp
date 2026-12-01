@@ -500,7 +500,7 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
                     {{slot.index, d_ptr->m_tubeRect.bottom() - slot.end, d_ptr->m_tubeRect.bottom() - slot.start},
                      QRectF(labelX, centre - m.inkAbove, fm.horizontalAdvance(texts.at(slot.index)),
                             m.inkAbove + m.inkBelow),
-                     texts.at(slot.index)});
+                     texts.at(slot.index), QPointF(labelX, baseline)});
             }
         }
 
@@ -620,7 +620,9 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
                 // TextDontClip: the glyphs can exceed boundingRect() (CoreText on macOS, up to
                 // 1 px per label); the rectangle only positions the label
                 painter.drawText(drawR, Qt::AlignCenter | Qt::TextDontClip, s);
-                d_ptr->m_lastScaleLabels.push_back({{slot.index, drawR.left(), drawR.right()}, drawR, s});
+                const QRectF textRect = fm.boundingRect(drawR, Qt::AlignCenter | Qt::TextDontClip, s);
+                d_ptr->m_lastScaleLabels.push_back(
+                    {{slot.index, drawR.left(), drawR.right()}, drawR, s, QPointF(textRect.left(), textRect.top() + fm.ascent())});
             }
         }
 

@@ -72,6 +72,8 @@ public:
         // text (vertical)
         QRectF box;
         QString text;
+        // The origin of the text drawn (left end of the baseline), in widget coordinates
+        QPointF origin;
     };
     std::vector<DrawnScaleLabel> m_lastScaleLabels;
 
