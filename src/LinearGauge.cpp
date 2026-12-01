@@ -486,16 +486,21 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
             // Positions along the scale run upwards from the tube bottom.
             const QFontMetricsF fm(f);
             const QStringList &texts = labelTexts;
+            const std::vector<internal::VerticalLabelMetrics> metrics = metricsAt(fontSize);
             const internal::ScaleLabelLayout layout = internal::layoutVerticalScaleLabels(
-                metricsAt(fontSize), d_ptr->m_tubeRect.height(), internal::scaleLabelMinGap(fm.height()), room);
+                metrics, d_ptr->m_tubeRect.height(), internal::scaleLabelMinGap(fm.height()), room);
             painter.setPen(d_ptr->m_textColor);
             for (const internal::ScaleLabelSlot &slot : layout.labels) {
                 // The baseline on a device pixel, as measureTextInk() draws it: the ink is where the layout expects it
                 const double centre = d_ptr->m_tubeRect.bottom() - (slot.start + slot.end) * 0.5;
                 const double baseline = std::round((centre + fm.ascent() - fm.height() * 0.5) * dpr) / dpr;
                 painter.drawText(QPointF(labelX, baseline), texts.at(slot.index));
-                d_ptr->m_lastScaleLabels.push_back({slot.index, d_ptr->m_tubeRect.bottom() - slot.end,
-                                                    d_ptr->m_tubeRect.bottom() - slot.start});
+                const internal::VerticalLabelMetrics &m = metrics.at(static_cast<size_t>(slot.index));
+                d_ptr->m_lastScaleLabels.push_back(
+                    {{slot.index, d_ptr->m_tubeRect.bottom() - slot.end, d_ptr->m_tubeRect.bottom() - slot.start},
+                     QRectF(labelX, centre - m.inkAbove, fm.horizontalAdvance(texts.at(slot.index)),
+                            m.inkAbove + m.inkBelow),
+                     texts.at(slot.index)});
             }
         }
 
@@ -615,7 +620,7 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
                 // TextDontClip: the glyphs can exceed boundingRect() (CoreText on macOS, up to
                 // 1 px per label); the rectangle only positions the label
                 painter.drawText(drawR, Qt::AlignCenter | Qt::TextDontClip, s);
-                d_ptr->m_lastScaleLabels.push_back({slot.index, drawR.left(), drawR.right()});
+                d_ptr->m_lastScaleLabels.push_back({{slot.index, drawR.left(), drawR.right()}, drawR, s});
             }
         }
 

@@ -62,10 +62,18 @@ public:
     double m_bulbRadius{0.0};
     bool m_wasWarning{false};
     bool m_wasError{false};
-    // #274: the scale labels drawn by the last renderStaticScale(), with their extent along the scale in widget
-    // coordinates (x from the left for a horizontal gauge, y from the top for a vertical one, start < end); read by
-    // the tests through LinearGaugeTestAccess
-    std::vector<internal::ScaleLabelSlot> m_lastScaleLabels;
+    // #274: the scale labels drawn by the last renderStaticScale(), read by the tests through LinearGaugeTestAccess
+    struct DrawnScaleLabel {
+        // Major-tick index and extent along the scale of the slot laid out, in widget coordinates (x from the left
+        // for a horizontal gauge, y from the top for a vertical one, start < end)
+        internal::ScaleLabelSlot slot;
+        // The box the layout keeps for the label, in widget coordinates: the rectangle the text is drawn in
+        // (horizontal), or the measured ink above and below the centre of the line box, over the advance of the
+        // text (vertical)
+        QRectF box;
+        QString text;
+    };
+    std::vector<DrawnScaleLabel> m_lastScaleLabels;
 
     // Text of every major scale label, minimum first
     QStringList majorLabelTexts() const

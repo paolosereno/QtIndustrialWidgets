@@ -234,8 +234,11 @@ QVector<Run> groupIntoLabels(const QVector<Run> &runs, double maxInnerGap)
 // gaps of a reference image was not reliable: on the Windows job (FreeType, full hinting) the same text drawn alone
 // came out 1 px different from one process to another, so that the inner gap of "100" on the widget (2 px) was
 // wider than the reference (1 px) and the label was split in two
-QVector<Run> labelsOfLayout(const QVector<Run> &runs, std::vector<internal::ScaleLabelSlot> laidOut, QString *error)
+QVector<Run> labelsOfLayout(const QVector<Run> &runs, const std::vector<internal::LinearGaugeTestAccess::DrawnScaleLabel> &drawn,
+                            QString *error)
 {
+    std::vector<internal::ScaleLabelSlot> laidOut;
+    for (const auto &label : drawn) laidOut.push_back(label.slot);
     std::sort(laidOut.begin(), laidOut.end(),
               [](const internal::ScaleLabelSlot &a, const internal::ScaleLabelSlot &b) { return a.start < b.start; });
     QVector<Run> labels(static_cast<int>(laidOut.size()), Run{1e9, -1e9});
@@ -751,32 +754,8 @@ void tst_LinearGauge::scaleLabelsFollowThePrecision()
     const QSize size(900, 100);
     gauge.resize(size);
     const QImage img = gauge.grab().toImage();
-    const qreal dpr = img.devicePixelRatio();
 
-    auto fontAt = [&](int px) {
-        QFont f = gauge.font();
-        f.setPixelSize(px);
-        f.setBold(true);
-        return f;
-    };
-    const double scale = internal::fontScale(gauge.font(), QApplication::font());
-    const int fontPx = internal::chooseLabelPixelSize(
-        internal::scalePixelSize(internal::linearGaugeBaseLabelPixelSize(false, size.height()), scale),
-        internal::scalePixelSize(8, scale),
-        internal::linearGaugeScaleLength(false, size.width(), size.height(), gauge.isThermometerMode(), gauge.digitalDisplayVisible()),
-        [&](int px) {
-            const QFontMetricsF m(fontAt(px));
-            std::vector<double> e;
-            for (const QString &text : expected) e.push_back(m.boundingRect(text).width());
-            return e;
-        },
-        [&](int px) { return internal::scaleLabelMinGap(QFontMetricsF(fontAt(px)).height()); });
-    const QFont font = fontAt(fontPx);
-    const QRgb background = labelBackground(img);
-    QVector<LabelInk> ink;
-    for (const QString &text : expected) ink.append(referenceInk(text, font, Qt::Horizontal, dpr, background));
-    // The ink of each label, grouped by the boxes of the labels the gauge drew (#274: not by the gaps of a reference
-    // image, which full hinting rasterizes differently from one process to another)
+    // The ink of each label, grouped by the boxes of the labels the gauge drew (#274), one label per major tick
     QString grouping;
     const QVector<Run> labels = labelsOfLayout(runsAlong(img, Qt::Horizontal, -1.0, isLabelPixel),
                                                internal::LinearGaugeTestAccess::lastScaleLabels(gauge), &grouping);
@@ -784,15 +763,16 @@ void tst_LinearGauge::scaleLabelsFollowThePrecision()
     QStringList runs;
     for (const Run &r : labels) runs << QStringLiteral("%1").arg(r.end - r.start, 0, 'f', 2);
     QVERIFY2(labels.size() == expected.size(), qPrintable(QStringLiteral("runs %1").arg(runs.join(QLatin1Char(' ')))));
-    // 1 device pixel, compared in whole device pixels (the run lengths are device pixels / dpr)
-    const auto device = [dpr](double logical) { return std::lround(logical * dpr); };
-    for (int i = 0; i < labels.size(); ++i) {
-        const double length = labels[i].end - labels[i].start;
-        QVERIFY2(device(length) >= device(ink[i].minLength) - 1 && device(length) <= device(ink[i].maxLength) + 1,
-                 qPrintable(QStringLiteral("label %1 '%2': run %3 px, '%2' alone %4-%5 px")
-                                .arg(i).arg(expected[i]).arg(length, 0, 'f', 2)
-                                .arg(ink[i].minLength, 0, 'f', 2).arg(ink[i].maxLength, 0, 'f', 2)));
-    }
+    // The texts drawn (LinearGaugeTestAccess) are those of scaleLabelTexts() for the values of the major ticks and
+    // the precision, and those expected (#274: not the lengths of the ink against a reference image, which full
+    // hinting rasterizes differently from one process to another)
+    std::vector<double> values;
+    for (int i = 0; i <= majorTicks; ++i) values.push_back(minimum + static_cast<double>(i) / majorTicks * (maximum - minimum));
+    const QStringList formatted = internal::scaleLabelTexts(values, precision);
+    QStringList drawnTexts;
+    for (const auto &label : internal::LinearGaugeTestAccess::lastScaleLabels(gauge)) drawnTexts << label.text;
+    QCOMPARE(formatted, expected);
+    QCOMPARE(drawnTexts, formatted);
 }
 
 void tst_LinearGauge::scaleLabelsReadable_data()
@@ -936,15 +916,58 @@ void tst_LinearGauge::scaleLabelsReadable()
         QVERIFY2(last.start >= topLimit && last.start >= 0.0,
                  qPrintable(QStringLiteral("top label %1-%2, limit %3, scale top at %4").arg(last.start).arg(last.end).arg(topLimit).arg(scaleMax)));
     }
-    // whole: at least the reference pixel length of the label, 0.5 px for anti-aliasing
-    QVERIFY2(last.end - last.start >= ink.last().minLength - 0.5,
-             qPrintable(QStringLiteral("last label %1 px long, its reference is %2 px: cut")
-                            .arg(last.end - last.start, 0, 'f', 1).arg(ink.last().minLength, 0, 'f', 1)));
-    qInfo("%d labels; reference inner gap %.1f px; last label %.1f px, reference %.1f px", int(labels.size()), innerGap,
-          last.end - last.start, ink.last().minLength);
-    // (d) no label pixel on the digital display pod (LinearGauge::paintEvent() geometry), border included
+    // The digital display pod (LinearGauge::paintEvent() geometry), border included
     const internal::GaugeRect podRect = internal::linearGaugeDisplayRect(!horizontal, size.width(), size.height());
     const QRectF pod = QRectF(podRect.x, podRect.y, podRect.w, podRect.h).adjusted(-0.5, -0.5, 0.5, 0.5);
+    // whole (#274): the last label is not cut. Not against the ink of the label drawn alone on an image: on the
+    // Windows job (FreeType, full hinting) that reference came out 1 px longer in some processes than in others, for
+    // the same pixels on the widget.
+    // (i) The box the layout keeps for it (LinearGaugeTestAccess) is inside the widget, clear of the digital display,
+    // and not past the end of the scale: the end of the trough (horizontal), or the room above it (vertical, #37)
+    const auto drawn = internal::LinearGaugeTestAccess::lastScaleLabels(gauge);
+    QVERIFY(!drawn.empty());
+    QCOMPARE(drawn.back().slot.index, gauge.majorTicks());
+    const QRectF box = drawn.back().box;
+    const QRectF tube = internal::LinearGaugeTestAccess::tubeRect(gauge);
+    const auto boxText = [&box]() {
+        return QStringLiteral("%1,%2 %3x%4").arg(box.x(), 0, 'f', 2).arg(box.y(), 0, 'f', 2).arg(box.width(), 0, 'f', 2)
+            .arg(box.height(), 0, 'f', 2);
+    };
+    QVERIFY2(box.left() >= 0.0 && box.top() >= 0.0 && box.right() <= size.width() && box.bottom() <= size.height(),
+             qPrintable(QStringLiteral("last label box %1 outside the widget %2x%3").arg(boxText()).arg(size.width())
+                            .arg(size.height())));
+    if (gauge.digitalDisplayVisible()) {
+        QVERIFY2(!box.intersects(pod), qPrintable(QStringLiteral("last label box %1 on the digital display").arg(boxText())));
+    }
+    if (horizontal) {
+        QVERIFY2(box.right() <= tube.right() + 1e-9, // 1e-9: the sums of the layout
+                 qPrintable(QStringLiteral("last label box %1 past the end of the scale at %2").arg(boxText())
+                                .arg(tube.right(), 0, 'f', 2)));
+    } else {
+        const double above = verticalLabels(gauge, maximum, precision).room.above;
+        QVERIFY2(box.top() >= tube.top() - above - 1e-9,
+                 qPrintable(QStringLiteral("last label box %1 past the room above the scale, from %2")
+                                .arg(boxText()).arg(tube.top() - above, 0, 'f', 2)));
+    }
+    // (ii) Its ink touches neither the edge of the image nor a clipping line: the border of the digital display, drawn
+    // over the scale (a label pixel next to it). The pixels of the last label: those of its run along the scale
+    const QRect podDevice(QPoint(qFloor(pod.left() * dpr), qFloor(pod.top() * dpr)),
+                          QPoint(qCeil(pod.right() * dpr) - 1, qCeil(pod.bottom() * dpr) - 1));
+    for (int y = 0; y < img.height(); ++y) {
+        for (int x = 0; x < img.width(); ++x) {
+            const double along = (horizontal ? x : y) / dpr;
+            if (along < last.start || along >= last.end || !isLabelPixel(img.pixel(x, y))) continue;
+            QVERIFY2(x > 0 && y > 0 && x + 1 < img.width() && y + 1 < img.height(),
+                     qPrintable(QStringLiteral("last label pixel %1,%2 on the edge of the image: cut").arg(x).arg(y)));
+            const bool nextToPod = gauge.digitalDisplayVisible()
+                && (podDevice.contains(x - 1, y) || podDevice.contains(x + 1, y) || podDevice.contains(x, y - 1)
+                    || podDevice.contains(x, y + 1));
+            QVERIFY2(!nextToPod, qPrintable(QStringLiteral("last label pixel %1,%2 next to the digital display: cut")
+                                                .arg(x).arg(y)));
+        }
+    }
+    qInfo("%d labels; last label ink %.1f px, box %s", int(labels.size()), last.end - last.start, qPrintable(boxText()));
+    // (d) no label pixel on the digital display pod, border included
     for (int y = qFloor(pod.top() * dpr); y < qCeil(pod.bottom() * dpr); ++y) {
         for (int x = qFloor(pod.left() * dpr); x < qCeil(pod.right() * dpr); ++x) {
             if (isLabelPixel(img.pixel(x, y))) {
