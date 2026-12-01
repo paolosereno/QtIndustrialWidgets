@@ -774,16 +774,13 @@ void tst_LinearGauge::scaleLabelsFollowThePrecision()
     const QFont font = fontAt(fontPx);
     const QRgb background = labelBackground(img);
     QVector<LabelInk> ink;
-    double innerGap = 0.0;
-    for (const QString &text : expected) {
-        ink.append(referenceInk(text, font, Qt::Horizontal, dpr, background));
-        innerGap = std::max(innerGap, ink.last().maxInnerGap);
-    }
-    // Two drawn labels are at least scaleLabelMinGap() apart. The gaps inside a label are those of the label drawn
-    // alone (the glyph boxes without fonts), or, with glyphs at another sub-pixel position, below half of it
-    const double labelGap = internal::scaleLabelMinGap(QFontMetricsF(font).height());
-    const QVector<Run> labels =
-        groupIntoLabels(runsAlong(img, Qt::Horizontal, -1.0, isLabelPixel), std::max(innerGap + 0.5, labelGap * 0.5));
+    for (const QString &text : expected) ink.append(referenceInk(text, font, Qt::Horizontal, dpr, background));
+    // The ink of each label, grouped by the boxes of the labels the gauge drew (#274: not by the gaps of a reference
+    // image, which full hinting rasterizes differently from one process to another)
+    QString grouping;
+    const QVector<Run> labels = labelsOfLayout(runsAlong(img, Qt::Horizontal, -1.0, isLabelPixel),
+                                               internal::LinearGaugeTestAccess::lastScaleLabels(gauge), &grouping);
+    QVERIFY2(grouping.isEmpty(), qPrintable(grouping));
     QStringList runs;
     for (const Run &r : labels) runs << QStringLiteral("%1").arg(r.end - r.start, 0, 'f', 2);
     QVERIFY2(labels.size() == expected.size(), qPrintable(QStringLiteral("runs %1").arg(runs.join(QLatin1Char(' ')))));
@@ -1005,7 +1002,11 @@ void tst_LinearGauge::verticalEndLabelsCentredOnTicks()
     const QImage img = gauge.grab().toImage();
     const double devicePixel = 1.0 / img.devicePixelRatio();
 
-    QVector<Run> labels = groupIntoLabels(runsAlong(img, Qt::Vertical, -1.0, isLabelPixel), 1.0);
+    // The ink of each label, grouped by the boxes of the labels the gauge drew (#274)
+    QString grouping;
+    QVector<Run> labels = labelsOfLayout(runsAlong(img, Qt::Vertical, -1.0, isLabelPixel),
+                                         internal::LinearGaugeTestAccess::lastScaleLabels(gauge), &grouping);
+    QVERIFY2(grouping.isEmpty(), qPrintable(grouping));
     QVector<Run> ticks = runsAlong(img, Qt::Vertical, 0.0, isTickPixel);
     QCOMPARE(ticks.size(), gauge.majorTicks() + 1);
     QVERIFY2(labels.size() >= 3, qPrintable(QStringLiteral("%1 labels").arg(labels.size())));
