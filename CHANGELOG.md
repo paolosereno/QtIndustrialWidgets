@@ -90,7 +90,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   drew (a test hook); the last label is whole when its laid-out box is inside the widget, clear of the display and of
   the end of the scale, its ink touches neither the image edge nor the display, and the centre of its ink is within
   `kRasterMargin` of the centre of the tight box of its text; `scaleLabelsFollowThePrecision` checks the texts drawn
-  against `scaleLabelTexts()`. See [ci.yml](.github/workflows/ci.yml).
+  against `scaleLabelTexts()`. The DejaVu archive comes from GitHub Releases (3 retries), else from the SourceForge
+  mirror, with the same SHA-256. CONTRIBUTING.md says how to give the tests the fonts on Windows (`QT_QPA_FONTDIR`),
+  and a test run there without DejaVu Sans prints a warning that points to it. See [ci.yml](.github/workflows/ci.yml).
 - **The Designer plugin in CI: warnings as errors and Windows** (#245): the job that installs the plugin into Qt's
   prefix configures with `CMAKE_COMPILE_WARNING_AS_ERROR=ON`, and the Windows job builds the plugin with MSVC and runs
   `tst_DesignerPlugin`; it fails if the plugin is not built. See [ci.yml](.github/workflows/ci.yml).
