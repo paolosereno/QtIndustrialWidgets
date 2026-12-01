@@ -397,8 +397,9 @@ jobs:
       # #274: Qt's offscreen platform does not read the fonts of Windows: it reads the folder QT_QPA_FONTDIR (by default
       # <Qt>/lib/fonts, which aqt does not install), and with no font it draws every glyph as a box, so the pixel checks
       # of the glyphs skip. The job gives it DejaVu 2.37, the family of the Linux jobs, from the release of the DejaVu
-      # project at a fixed URL; the archive must have the SHA-256 below (the same on the project's SourceForge mirror),
-      # else the job fails. It is cached under that SHA-256.
+      # project at a fixed URL (3 retries), else from the project's SourceForge mirror; the archive must have the
+      # SHA-256 below (the same from both), else the job fails, as it does when both sources fail. It is cached under
+      # that SHA-256.
       - name: Cache the fonts for the offscreen platform (#274)
         id: dejavu-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -410,13 +411,19 @@ jobs:
         shell: bash
         env:
           DEJAVU_URL: https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip
+          DEJAVU_MIRROR_URL: https://sourceforge.net/projects/dejavu/files/dejavu/2.37/dejavu-fonts-ttf-2.37.zip/download
           DEJAVU_SHA256: 7576310b219e04159d35ff61dd4a4ec4cdba4f35c00e002a136f00e96a908b0a
         run: |
           set -euo pipefail
           archive="$RUNNER_TEMP/dejavu/dejavu-fonts-ttf-2.37.zip"
           if [ ! -f "$archive" ]; then
             mkdir -p "$RUNNER_TEMP/dejavu"
-            curl -sSLf -o "$archive" "$DEJAVU_URL"
+            # GitHub Releases, 3 retries; then the project's SourceForge mirror (the same archive: SHA-256 below)
+            if ! curl -sSLf --retry 3 --retry-all-errors -o "$archive" "$DEJAVU_URL"; then
+              echo "::warning::DejaVu download from GitHub Releases failed; trying the SourceForge mirror"
+              curl -sSLf --retry 3 --retry-all-errors -o "$archive" "$DEJAVU_MIRROR_URL" \
+                || { echo "::error::DejaVu download failed from GitHub Releases and from SourceForge"; exit 1; }
+            fi
           fi
           # Checked also when the archive comes from the cache
           echo "$DEJAVU_SHA256  $archive" | sha256sum -c -
