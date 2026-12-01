@@ -46,6 +46,21 @@ QT_QPA_PLATFORM=offscreen ./build/bin/tst_StripChart -v2
 reuse lint
 ```
 
+### Fonts for the tests on Windows
+
+The tests draw text and check its pixels with DejaVu Sans, the font of the Linux CI jobs (every test sets DejaVu Sans
+9 pt as its application font, `tests/TestApplicationFont.cpp`). On Windows, Qt's `offscreen` platform does not read
+the fonts installed in the system: it reads only the folder named by `QT_QPA_FONTDIR`. Without it, every glyph is
+drawn as a box and tests fail or skip. Before running the tests on Windows:
+
+1. download `dejavu-fonts-ttf-2.37.zip` (DejaVu 2.37, the version and SHA-256 of the Windows job in
+   [ci.yml](.github/workflows/ci.yml));
+2. extract into one folder the 22 files of its `ttf/` folder listed in the step "Fonts for the offscreen platform" of
+   that job; with more or fewer files Qt resolves other faces than on Linux;
+3. set `QT_QPA_FONTDIR` to that folder, then run `ctest` as above.
+
+A test started without DejaVu Sans on the Windows `offscreen` platform prints a warning that points here.
+
 ## How changes are made
 
 ### Bugs: the test comes first

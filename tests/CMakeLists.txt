@@ -8,7 +8,15 @@
 #
 # QT_FORCE_STDERR_LOGGING=1: on Windows, without a console (as under ctest in CI), QtTest sends its
 # log to OutputDebugString instead of stdout, so ctest showed no output at all (#36).
+#
+# TestApplicationFont.cpp sets the application font of the test to DejaVu Sans 9 pt instead of the family that the
+# platform resolves (#274), in every test linked with QtGui (the tests of QtCore alone draw no text).
 function(add_dpr_tests test_name)
+    get_target_property(test_libraries ${test_name} LINK_LIBRARIES)
+    if(test_libraries MATCHES "Qt6::Gui|Qt6::Widgets|QtIndustrialWidgets::QtIndustrialWidgets")
+        target_sources(${test_name} PRIVATE ${PROJECT_SOURCE_DIR}/tests/TestApplicationFont.cpp)
+        target_link_libraries(${test_name} PRIVATE Qt6::Gui)
+    endif()
     set(log_env "QT_FORCE_STDERR_LOGGING=1")
     add_test(NAME ${test_name} COMMAND ${test_name})
     set_tests_properties(${test_name} PROPERTIES ENVIRONMENT "QT_SCALE_FACTOR=1;${log_env}")
@@ -551,6 +559,11 @@ if(Python3_Interpreter_FOUND)
         COMMAND ${Python3_EXECUTABLE} -m unittest discover
                 -s ${PROJECT_SOURCE_DIR}/benchmarks -p test_merge_runs.py -v)
     set_tests_properties(merge_runs PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+    # tools/ci_skips.py (#274): the skips of a CI test run against tests/expected_skips.json; standard library only
+    add_test(NAME ci_skips
+        COMMAND ${Python3_EXECUTABLE} -m unittest discover
+                -s ${PROJECT_SOURCE_DIR}/tools -p test_ci_skips.py -v)
+    set_tests_properties(ci_skips PROPERTIES ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 endif()
 
 # tools/mutation_check.py (#197): its tests build a small CMake project with git, cmake and the C++ compiler, and run it

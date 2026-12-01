@@ -1392,6 +1392,60 @@ void tst_RadialGauge::minimumMeasuresTheLabelTexts()
     QVERIFY2(measured == expected, qPrintable(QStringLiteral("measured: %1\nexpected: %2").arg(list(measured), list(expected))));
 }
 
+namespace {
+// #274: the minimum of the reference (computed without the tables) with \a font
+QSize referenceMinimum(const QFont &font)
+{
+    RadialGauge reference;
+    reference.setFont(font);
+    internal::RadialGaugeTestAccess::setMinimumWithoutTable(reference, true);
+    return reference.minimumSizeHint();
+}
+
+// #274: a font with the pixel size of \a base and another family, for which the reference gives another minimum
+// than with \a base: the first of DejaVu Serif, DejaVu Sans Mono, DejaVu Sans Condensed, Courier New, Courier, Times New
+// Roman and Times, then of the other installed families, that is not a private family of the system, has Latin glyphs
+// and is resolved to itself; last the test font of tests/fonts, loaded here, without the check of Latin glyphs.
+// Without this choice the change of family can leave the minimum unchanged and the test checks nothing: with
+// whole-pixel advances (FreeType with full hinting, the offscreen platform of the Windows job) the texts that set the
+// minimum measure the same with the test font and with DejaVu Sans at 12 px, and the minimum stayed at 97
+QFont familyWithAnotherMinimum(const QFont &base, QString *error)
+{
+    const QSize minimum = referenceMinimum(base);
+    // The test font, known by the id of addApplicationFont(): exempt from the check of Latin glyphs (it has only the
+    // readout characters), and last, so that it is taken only when no other family will do (no fonts installed)
+    const int id = QFontDatabase::addApplicationFont(QStringLiteral(QIW_TEST_FONT_DIR "/QiwReadoutTest-Bold.ttf"));
+    const QStringList testFamilies = id >= 0 ? QFontDatabase::applicationFontFamilies(id) : QStringList();
+    if (testFamilies.isEmpty()) {
+        *error = QStringLiteral("cannot load the test font of tests/fonts");
+        return QFont();
+    }
+    QStringList families = {QStringLiteral("DejaVu Serif"),    QStringLiteral("DejaVu Sans Mono"),
+                            QStringLiteral("DejaVu Sans Condensed"), QStringLiteral("Courier New"),
+                            QStringLiteral("Courier"),         QStringLiteral("Times New Roman"),
+                            QStringLiteral("Times")};
+    for (const QString &family : QFontDatabase::families()) {
+        if (!families.contains(family) && !testFamilies.contains(family)) families << family;
+    }
+    families << testFamilies;
+    for (const QString &family : families) {
+        const bool testFont = testFamilies.contains(family);
+        // Not a private family of the system (".Apple Color Emoji UI" on macOS), and with Latin glyphs
+        if (!testFont && (QFontDatabase::isPrivateFamily(family)
+                          || !QFontDatabase::writingSystems(family).contains(QFontDatabase::Latin))) {
+            continue;
+        }
+        QFont f = base;
+        f.setFamily(family);
+        if (testFont) f.setStyleStrategy(QFont::NoFontMerging); // as readoutTestFont()
+        if (QFontInfo(f).family() == family && referenceMinimum(f) != minimum) return f;
+    }
+    *error = QStringLiteral("no family for which the minimum differs from %1x%2 with %3")
+                 .arg(minimum.width()).arg(minimum.height()).arg(base.family());
+    return QFont();
+}
+} // namespace
+
 void tst_RadialGauge::minimumTableNotKeptAcrossComputations_data()
 {
     // The same pixel size as the application font: only what the table must not keep changes
@@ -1408,8 +1462,9 @@ void tst_RadialGauge::minimumTableNotKeptAcrossComputations()
     QFont other = TextMetricsTest::spacedFont(QApplication::font());
     if (family) {
         QString error;
-        other = readoutTestFont(&error); // the application font with the family of the test font
+        other = familyWithAnotherMinimum(QApplication::font(), &error);
         QVERIFY2(error.isEmpty(), qPrintable(error));
+        qInfo("other family: %s", qPrintable(QFontInfo(other).family()));
     }
     RadialGauge gauge;
     const QSize first = gauge.minimumSizeHint();
