@@ -143,6 +143,42 @@
         "no fonts 2"
       ],
       "reason": "#226: with no font installed Qt draws each glyph as a box, unrotated in a rotated frame: the layout at the DPI of the row is checked by the same function before the skip"
+    },
+    {
+      "test": "tst_IndustrialKnob",
+      "function": "labelPixelsKeepADevicePixelClear",
+      "data": ".*, test font, minimum \\+ \\d+x\\d+",
+      "configurations": [
+        "linux qt6.2 ci 1",
+        "linux qt6.2 ci 1.25",
+        "linux qt6.2 ci 1.5",
+        "linux qt6.2 ci 2"
+      ],
+      "reason": "#226: Qt 6.2 leaves the letter spacing out of QFontMetricsF::boundingRect() and tightBoundingRect() and draws it, so with the letter-spaced test font the knob measures its labels and readout narrower than they are drawn (docs/widgets.md, known limitation); approved by the maintainer for Qt 6.2.x only"
+    },
+    {
+      "test": "tst_IndustrialKnob",
+      "function": "readoutPixelsInsideThePod",
+      "data": ".*, test font, minimum \\+ \\d+x\\d+",
+      "configurations": [
+        "linux qt6.2 ci 1",
+        "linux qt6.2 ci 1.25",
+        "linux qt6.2 ci 1.5",
+        "linux qt6.2 ci 2"
+      ],
+      "reason": "#226: Qt 6.2 leaves the letter spacing out of QFontMetricsF::boundingRect() and tightBoundingRect() and draws it, so with the letter-spaced test font the knob measures its labels and readout narrower than they are drawn (docs/widgets.md, known limitation); approved by the maintainer for Qt 6.2.x only"
+    },
+    {
+      "test": "tst_IndustrialKnob",
+      "function": "labelInkCentredDespiteTheLetterSpacing",
+      "data": ".*",
+      "configurations": [
+        "linux qt6.2 ci 1",
+        "linux qt6.2 ci 1.25",
+        "linux qt6.2 ci 1.5",
+        "linux qt6.2 ci 2"
+      ],
+      "reason": "#226: Qt 6.2 leaves the letter spacing out of QFontMetricsF::boundingRect() and tightBoundingRect() and draws it, so with the letter-spaced test font the knob measures its labels and readout narrower than they are drawn (docs/widgets.md, known limitation); approved by the maintainer for Qt 6.2.x only"
     }
   ]
 }

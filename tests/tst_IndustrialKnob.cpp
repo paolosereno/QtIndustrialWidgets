@@ -9,6 +9,7 @@
 #include "ActionTestUtils.h"
 #include "FontTestUtils.h"
 #include "LabelInkTestUtils.h"
+#include "SkipTestUtils.h"
 #include "TextMetricsTestUtils.h"
 #include "internal/FontScale.h"
 #include "internal/IndustrialKnobTestAccess.h"
@@ -27,7 +28,9 @@
 #include <QtGui/QFontInfo>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
+#include <QtCore/QLibraryInfo>
 #include <QtCore/QRegularExpression>
+#include <QtCore/QVersionNumber>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QLineEdit>
@@ -64,7 +67,6 @@ double trailingSpacing(const QString &text, const QFont &font)
     const QString last = text.right(1);
     return QFontMetricsF(font).horizontalAdvance(last) - QFontMetricsF(plain).horizontalAdvance(last);
 }
-
 
 // The knob draws a label shifted to the right by half of that spacing, rounded to a device pixel
 double trailingSpacingShift(const QString &text, const QFont &font, double dpr)
@@ -506,6 +508,17 @@ QFont knobTestFont()
     }
     return f;
 }
+
+// #226: Qt 6.2 leaves the letter spacing out of QFontMetricsF::boundingRect() and tightBoundingRect(), and draws it
+// (horizontalAdvance() holds it): with a letter-spaced font the knob measures its labels and its readout narrower than
+// they are drawn (docs/widgets.md, known limitation). On Qt 6.2.x the pixel tests of the knob skip the rows of such a
+// font: approved by the maintainer, listed in tests/expected_skips.json
+bool metricsWithoutLetterSpacing()
+{
+    return QLibraryInfo::version() < QVersionNumber(6, 3);
+}
+const char kQt62LetterSpacingSkip[] =
+    "Qt 6.2 leaves the letter spacing out of boundingRect() and tightBoundingRect() (#226, docs/widgets.md)";
 
 void configureMinimumCase(IndustrialKnob &knob, const MinimumCase &c, const QString &fontName)
 {
@@ -2465,6 +2478,7 @@ void tst_IndustrialKnob::labelPixelsKeepADevicePixelClear()
     QFETCH(int, caseIndex);
     QFETCH(QString, fontName);
     QFETCH(QSize, extra);
+    if (fontName == QLatin1String("test font") && metricsWithoutLetterSpacing()) QIW_SKIP(kQt62LetterSpacingSkip);
     IndustrialKnob knob;
     QString error;
     QVERIFY2(setUpMinimumRow(knob, caseIndex, fontName, extra, &error), qPrintable(error));
@@ -2565,6 +2579,7 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
     QFETCH(int, caseIndex);
     QFETCH(QString, fontName);
     QFETCH(QSize, extra);
+    if (fontName == QLatin1String("test font") && metricsWithoutLetterSpacing()) QIW_SKIP(kQt62LetterSpacingSkip);
     IndustrialKnob knob;
     QString error;
     QVERIFY2(setUpMinimumRow(knob, caseIndex, fontName, extra, &error), qPrintable(error));
@@ -2774,7 +2789,6 @@ void tst_IndustrialKnob::knobTestFontResolvesToItsFamily()
              qPrintable(QStringLiteral("test font %1 resolves to %2").arg(font.family(), resolved)));
 }
 
-
 // #226: Qt::AlignCenter centres the advance of a text, which holds the letter spacing after its last character, while
 // boundingRect() and the ink do not: with letter spacing the knob centres its labels without that trailing spacing,
 // taken from the metrics. The ink of each label against the centre of its box, with the spacing of the row and without
@@ -2793,6 +2807,7 @@ void tst_IndustrialKnob::labelInkCentredDespiteTheLetterSpacing()
 {
     QFETCH(int, type);
     QFETCH(double, spacing);
+    if (metricsWithoutLetterSpacing()) QIW_SKIP(kQt62LetterSpacingSkip);
     // The offset of the ink centre of every label drawn from the centre of its box, in device px, by text
     const auto offsets = [](IndustrialKnob &knob, int *labelPixelSize) {
         const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
