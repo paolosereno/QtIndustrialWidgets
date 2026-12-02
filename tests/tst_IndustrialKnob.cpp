@@ -672,6 +672,8 @@ constexpr double kTickCap = 0.8; // The ticks end 0.8 px past the scale radius: 
 // #226: the search of the dial radius and of the minimum as they were before their optimisation (e94f528), kept here as
 // the reference the optimised search is checked against: the radius from the top in steps of 0.5 px down to half of
 // the full one, and at every width both the height of the minimum and the height from which the dial no longer grows
+bool pointerVisibleBeyondTheDisc(double radius);
+
 namespace reference {
 
 internal::KnobScaleGeometry fittedGeometry(const IndustrialKnob &knob, int width, int height)
@@ -716,7 +718,9 @@ int minimumWidth(const IndustrialKnob &knob)
         const int lowest = (width * 9 + 7) / 8;
         const int tallest = std::max(lowest, static_cast<int>(std::ceil(width / internal::kKnobSideOfHeight)));
         return readoutFits(width) && keepsTheEnds(knob, width, lowest, lastRequired)
-               && keepsTheEnds(knob, width, tallest, lastRequired);
+               && keepsTheEnds(knob, width, tallest, lastRequired)
+               && pointerVisibleBeyondTheDisc(fittedGeometry(knob, width, lowest).radius)
+               && pointerVisibleBeyondTheDisc(fittedGeometry(knob, width, tallest).radius);
     };
     if (!readoutFits(ceiling)) {
         if (!readoutFits(limit)) return limit;
@@ -758,6 +762,31 @@ bool capInRegime(double cap, CapRegime regime)
     }
     return false;
 }
+// #226 (#243 guarantee): the share of the pointer, by area, that lies beyond the disc of the state mark and one logical
+// px of its antialiased edge, as stateMarkStandsOnADiscAtTheCentreOfTheCap counts its pixels. The pointer as paintEvent()
+// draws it: from 0.32 to 0.92 of the radius of the cap, of constant width but for a tip 2 px long; the disc 0.59 of the
+// side of the mark, 45 % of the cap, at least 12 px, at most 80 %. The width of the pointer cancels out
+double pointerShareBeyondTheDisc(double radius)
+{
+    const double capRadius = capOfRadius(radius) * 0.5;
+    const double side = std::min(std::max(0.45 * 2.0 * capRadius, 12.0), 0.80 * 2.0 * capRadius);
+    const double edge = side * 0.59 + 1.0;
+    const double inner = 0.32 * capRadius;
+    const double outer = 0.92 * capRadius;
+    const double tip = outer - 2.0;
+    double beyond = std::max(0.0, tip - std::max(edge, inner));
+    if (edge <= tip) {
+        beyond += 1.0;
+    } else if (edge < outer) {
+        beyond += (outer - edge) * (outer - edge) / 4.0;
+    }
+    return beyond / ((tip - inner) + 1.0);
+}
+bool pointerVisibleBeyondTheDisc(double radius)
+{
+    return 3.0 * pointerShareBeyondTheDisc(radius) >= 1.0 - 1e-12;
+}
+
 // The size at the edge of \a regime, at the proportions of minimumSizeHint() (height (9w + 7) / 8), from the test hook:
 // for 45 % the smallest width whose cap is in the regime, for the other two the largest. The knob is drawn there (knob
 // radius over 5 px, paintEvent()); an invalid size if there is none
@@ -880,6 +909,7 @@ private Q_SLOTS:
     void sizeHintCoversTheMinimum();
     void minimumSearchStopsAtItsLimit();
     void minimumGrowsPastTheSizeHintForTheLabels();
+    void pointerVisibleBeyondTheDiscFromTheMinimumUp();
     void repaintDoesNotMeasureTheReadoutAgain();
     void searchEqualsTheReference();
     void knobTestFontResolvesToItsFamily();
@@ -2777,6 +2807,40 @@ void tst_IndustrialKnob::minimumSearchStopsAtItsLimit()
     QCOMPARE(labels.sizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
 }
 
+// #226, #243: from minimumSizeHint() up at least a third of the pointer lies beyond the disc of the state mark
+// (pointerShareBeyondTheDisc(), the formula of this test, on the dial radius of the test hook): at the sizes of the
+// table, and at every height from that of the minimum to the one from which the dial no longer grows, for the widths
+// next to the minimum. The default configuration and the full turn, without the pod as the test of the mark, too
+void tst_IndustrialKnob::pointerVisibleBeyondTheDiscFromTheMinimumUp()
+{
+    std::vector<MinimumCase> cases(std::begin(kTableCases), std::end(kTableCases));
+    cases.push_back({"0-100 %, no pod", 0.0, 100.0, 0, "%", 0, false});
+    for (const MinimumCase &c : cases) {
+        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
+            IndustrialKnob knob;
+            configureMinimumCase(knob, c, font);
+            const QSize hint = knob.minimumSizeHint();
+            std::vector<QSize> sizes;
+            for (const QSize &extra : kMinimumExtras) sizes.push_back(hint + extra);
+            for (int width = hint.width(); width <= hint.width() + 6; ++width) {
+                const int lowest = (width * 9 + 7) / 8;
+                const int tallest = std::max(lowest, static_cast<int>(std::ceil(width / internal::kKnobSideOfHeight)));
+                for (int height = lowest; height <= tallest + 2; ++height) sizes.emplace_back(width, height);
+            }
+            for (const QSize &size : sizes) {
+                knob.resize(size);
+                const double radius = internal::IndustrialKnobTestAccess::layout(knob).geometry.radius;
+                QVERIFY2(pointerVisibleBeyondTheDisc(radius),
+                         qPrintable(QStringLiteral("%1, %2, minimum %3 x %4, at %5 x %6: radius %7, %8 % of the pointer "
+                                                   "beyond the disc")
+                                        .arg(QLatin1String(c.name), font).arg(hint.width()).arg(hint.height())
+                                        .arg(size.width()).arg(size.height()).arg(radius)
+                                        .arg(100.0 * pointerShareBeyondTheDisc(radius), 0, 'f', 1)));
+            }
+        }
+    }
+}
+
 // #226: labels that do not keep the ends at 160 px, where the readout fits, take the minimum past sizeHint() as a wide
 // readout does: to the smallest width above 160 px at which they keep them. The configurations are found through the
 // layout hook: at 160 px, at the height of the minimum or at the one from which the dial no longer grows, the knob
@@ -3237,6 +3301,7 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
     QTest::addColumn<int>("regime"); // 0: the size given; else the size found for that regime of the mark (CapRegime)
     QTest::addColumn<double>("value");
     QTest::addColumn<bool>("disabled"); // false: the padlock of read-only
+    QTest::addColumn<bool>("testFont"); // the wider test font of #226 (the minimum of a wide font)
     // The three regimes of the side of the mark, at sizes found through the test hook (#226: the dial radius depends
     // on the labels, so a fixed size can move from one regime to another): 45 % of the cap, the minimum of 12 px, and
     // 80 % of the cap, under the minimum size of the knob
@@ -3248,6 +3313,7 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
     const Row rows[] = {{"220x240", QSize(220, 240), 0},
                         {"160x180", QSize(160, 180), 0},
                         {"minimum", QSize(), 0},
+                        {"minimum, test font", QSize(), 0},
                         {"48x54", QSize(48, 54), 0},
                         {"45 % of the cap", QSize(), static_cast<int>(CapRegime::Proportional)},
                         {"12 px", QSize(), static_cast<int>(CapRegime::Minimum)},
@@ -3257,7 +3323,8 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
         for (const double value : {0.0, 50.0, 63.15, 100.0}) {
             for (const bool disabled : {false, true}) {
                 QTest::addRow("%s, value %g, %s", row.name, value, disabled ? "disabled" : "read-only")
-                    << row.size << row.regime << value << disabled;
+                    << row.size << row.regime << value << disabled
+                    << (QByteArray(row.name) == QByteArrayLiteral("minimum, test font"));
             }
         }
     }
@@ -3274,8 +3341,10 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
     QFETCH(int, regime);
     QFETCH(double, value);
     QFETCH(bool, disabled);
+    QFETCH(bool, testFont);
 
     IndustrialKnob knob;
+    if (testFont) knob.setFont(knobTestFont());
     knob.setRange(0.0, 100.0);
     knob.setValueDisplayVisible(false);
     // No focus: a disable takes the focus away, and with it the focus ring, which is not what is checked here
