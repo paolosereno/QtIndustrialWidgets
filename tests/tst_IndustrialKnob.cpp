@@ -23,6 +23,8 @@
 #include <optional>
 #include <utility>
 #include <QtGui/QAccessible>
+#include <QtGui/QFontDatabase>
+#include <QtGui/QFontInfo>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtCore/QRegularExpression>
@@ -448,11 +450,21 @@ const QSize kMinimumExtras[] = {QSize(0, 0), QSize(1, 0), QSize(0, 1), QSize(7, 
 
 // The wider font of the #226 tests: FontTest::otherFont() (another family, letter spacing 150 %) without its italic, as
 // in the Compass tests: where the family has no italic face Qt synthesizes one, whose ink leaves the box of the metrics
-// that the readout is fitted on
+// that the readout is fitted on. Its family, DejaVu Serif, is not installed on macOS, where a family that is not
+// installed resolves to the system font, the same as the application font: there it is Times New Roman, the first of
+// kKnobTestFamilies that is installed
+const char *const kKnobTestFamilies[] = {"DejaVu Serif", "Times New Roman"};
 QFont knobTestFont()
 {
     QFont f = FontTest::otherFont(QApplication::font());
     f.setItalic(false);
+    static const QStringList installed = QFontDatabase::families();
+    for (const char *family : kKnobTestFamilies) {
+        if (installed.contains(QLatin1String(family))) {
+            f.setFamily(QLatin1String(family));
+            break;
+        }
+    }
     return f;
 }
 
@@ -795,6 +807,7 @@ private Q_SLOTS:
     void minimumSearchStopsAtItsLimit();
     void repaintDoesNotMeasureTheReadoutAgain();
     void searchEqualsTheReference();
+    void knobTestFontResolvesToItsFamily();
 
     // #182, PR 2: read-only, value limits, mouse wheel
     void readOnlyIgnoresTheOperatorInput();
@@ -2618,6 +2631,21 @@ void tst_IndustrialKnob::searchEqualsTheReference()
         }
     }
 }
+
+// #226: the test font of the knob is a font of its own wherever one of its families is installed: it resolves to its
+// family, not to the system font, as DejaVu Serif did on macOS. Without any of them (no font installed: Linux under
+// tools/nofont-env.sh) every family resolves to the same box glyphs
+void tst_IndustrialKnob::knobTestFontResolvesToItsFamily()
+{
+    const QStringList installed = QFontDatabase::families();
+    const bool familyInstalled = std::any_of(std::begin(kKnobTestFamilies), std::end(kKnobTestFamilies),
+                                             [&](const char *family) { return installed.contains(QLatin1String(family)); });
+    const QFont font = knobTestFont();
+    const QString resolved = QFontInfo(font).family();
+    QVERIFY2(!familyInstalled || resolved == font.family(),
+             qPrintable(QStringLiteral("test font %1 resolves to %2").arg(font.family(), resolved)));
+}
+
 
 QTEST_MAIN(tst_IndustrialKnob)
 void tst_IndustrialKnob::scaleLabelsKeepMinimumGap_data()
