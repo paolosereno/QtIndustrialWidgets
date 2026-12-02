@@ -288,10 +288,40 @@ Rotary knob (`qiw::IndustrialKnob`).
   (`trackVisible`) and a value display (`valueDisplayVisible`). Every tick is drawn; labels are drawn every k-th tick,
   with the smallest k that keeps the free space between them, in both modes (#60). The first and last labels are
   always drawn, unless they would overlap each other (an arc of about 360°): then the last one is left out.
-- **Size** (#170): the dial is as large as the labels drawn allow: long labels make it smaller, down to half of the
-  full radius, with the centre fixed, so that the pixels of the labels stay inside the widget. `minimumSizeHint()` is
-  computed from the font, the configuration and the device pixel ratio, between 80 × 90 and `sizeHint()`: from that size up the labels drawn are inside the
-  widget and the first and last ones are drawn, with the same exception.
+- **Size** (#170, #226): the dial is as large as the labels drawn allow: long labels make it smaller, down to half of
+  the full radius, with the centre fixed, so that the labels stay inside the widget and out of the value pod.
+  `minimumSizeHint()` is computed from the font, the configuration, the device pixel ratio and the logical DPI: the
+  smallest width, never under 80 × 90, at which the labels drawn are inside the widget and out of the pod, the first
+  and last ones are drawn (with the same exception), and the widest readout fits the pod at 7 pt. The height is
+  (9 × width + 7) / 8. The search goes down from 160 px; a readout too wide for the pod at 160 px takes it up, to the
+  smallest width at which the readout fits and then the labels, up to 4096 px, where it stops with a warning. Each width
+  is checked at two heights: that of the minimum, and the one from which the dial no longer grows (its side is the
+  width). In between a taller widget gives the same dial or a larger one, and labels that do not fit reach the top first
+  at the lower height and the sides first at the taller one. A larger size is not always better (the labels grow in
+  steps), so the search keeps the smallest width from which every larger width up to 160 px fits. `sizeHint()` is
+  160 × 180, or `minimumSizeHint()` where that is larger.
+- **Value display** (#159, #226): an opaque pod, 22 px high, 2 px above the bottom edge, 0.65 of the width, at least
+  50 px and at most 110 px, or, for a readout wider than that at 7 pt, its ink with 1 logical px on each side and the
+  border. The readout font goes down from 11 px to 7 pt until the widest readout (the ends of the range with the unit,
+  or `POS N`) fits the pod with 1 logical px on each side for the rasterizer (`Compass`, below); below 7 pt the minimum
+  grows instead, so from `minimumSizeHint()` up the number is always drawn. The readout is centred on its ink, measured
+  on a raster once per text: the margins to the left and to the right differ by 2 device px at most, 3 on Windows at a
+  fractional device pixel ratio, where the text drawn with full hinting lands 1 device px to the right of where it is
+  measured (#274).
+- **Labels** (#226): each label has its own radius, 4 px beyond the end of the ticks plus the extent of its box along
+  the radius (|sin θ| · w / 2 + |cos θ| · h / 2), so a wide label at 3 or 9 o'clock keeps the same gap as a narrow one
+  at 12. These distances, and the gap between labels, are measured on the metrics of Qt (`QFontMetricsF`), and the ink
+  can come into them: measured in the CI probe of #226, the glyphs leave the box of the metrics by up to about
+  1.7 logical px with CoreText (macOS), 1.3 px on Windows (FreeType with full hinting, #274) and
+  1.5 px with Qt 6.2.4. The tests check that the ink of every label keeps at least one device pixel clear of
+  the pod, of the ticks, of the edge of the widget and of the other labels. With letter spacing, a label is centred on
+  its box without the spacing after its last character, which `Qt::AlignCenter` would count, and its box is at most as
+  wide as the advance without it.
+- **Known limitation, letter spacing with Qt 6.2** (#226): Qt 6.2 leaves the letter spacing out of
+  `QFontMetricsF::boundingRect()` and `tightBoundingRect()`, while `horizontalAdvance()` and the drawing apply it
+  (measured with Qt 6.2.4; Qt 6.4.2 counts it). With a letter-spaced font on Qt 6.2 the knob measures its labels and
+  its readout narrower than they are drawn: the labels can reach each other, the ticks or the pod, and the readout
+  can leave the pod. A font without letter spacing is not affected.
 - **Input** (the [rules for controls](#controls), #182): relative mouse drag, the keys arrows (`step`), PageUp/PageDown
   (`pageStep`, 5 × `step` until it is set), Home/End, and the mouse wheel when it is enabled (`wheelEnabled`, off by
   default; only with focus).
