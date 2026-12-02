@@ -857,6 +857,7 @@ private Q_SLOTS:
     void fourDigitLabelsAtThreeAndNineOClock();
     void sizeHintCoversTheMinimum();
     void minimumSearchStopsAtItsLimit();
+    void minimumGrowsPastTheSizeHintForTheLabels();
     void repaintDoesNotMeasureTheReadoutAgain();
     void searchEqualsTheReference();
     void knobTestFontResolvesToItsFamily();
@@ -2711,6 +2712,63 @@ void tst_IndustrialKnob::minimumSearchStopsAtItsLimit()
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("IndustrialKnob.*4096")));
     QCOMPARE(knob.minimumSizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
     QCOMPARE(knob.sizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
+}
+
+// #226: labels that do not keep the ends at 160 px, where the readout fits, take the minimum past sizeHint() as a wide
+// readout does: to the smallest width above 160 px at which they keep them. The configurations are found through the
+// layout hook: at 160 px, at the height of the minimum or at the one from which the dial no longer grows, the knob
+// leaves out the first or the last label, or draws one outside the widget or into the pod
+void tst_IndustrialKnob::minimumGrowsPastTheSizeHintForTheLabels()
+{
+    using internal::IndustrialKnobTestAccess;
+    const auto keepsTheEndsAt = [](IndustrialKnob &knob, int width, int height) {
+        knob.resize(width, height);
+        const IndustrialKnobTestAccess::Layout layout = IndustrialKnobTestAccess::layout(knob);
+        const std::vector<int> &drawn = layout.drawn;
+        const int last = static_cast<int>(layout.texts.size()) - 1;
+        if (std::find(drawn.begin(), drawn.end(), 0) == drawn.end()
+            || std::find(drawn.begin(), drawn.end(), last) == drawn.end()) {
+            return false;
+        }
+        const QRectF keepOut = podKeepOut(layout.pod);
+        const internal::LayoutRect podOut{keepOut.x(), keepOut.y(), keepOut.width(), keepOut.height()};
+        return std::all_of(drawn.begin(), drawn.end(), [&](int i) {
+            return internal::knobLabelInside(layout.ink[static_cast<size_t>(i)], width, height,
+                                             layout.podVisible ? &podOut : nullptr);
+        });
+    };
+    const int tallest160 = static_cast<int>(std::ceil(160 / internal::kKnobSideOfHeight));
+    int checked = 0;
+    for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
+        for (const bool pod : {true, false}) {
+            for (const double maximum : {1e5, 1e6, 1e7, 1e8}) {
+                for (const int precision : {0, 1, 2}) {
+                    IndustrialKnob knob;
+                    if (font == QLatin1String("test font")) knob.setFont(knobTestFont());
+                    knob.setValueDisplayVisible(pod);
+                    knob.setRange(0.0, maximum);
+                    knob.setPrecision(precision);
+                    const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
+                    if (pod && !readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, 160))) continue;
+                    if (keepsTheEndsAt(knob, 160, 180) && keepsTheEndsAt(knob, 160, tallest160)) continue;
+                    ++checked;
+                    const QSize hint = knob.minimumSizeHint();
+                    const QString where = QStringLiteral("%1, %2, 0-%3, precision %4: minimum %5 x %6: ")
+                                              .arg(font, pod ? QStringLiteral("pod") : QStringLiteral("no pod"))
+                                              .arg(maximum).arg(precision).arg(hint.width()).arg(hint.height());
+                    QVERIFY2(hint.width() > 160 && hint.width() < 4096,
+                             qPrintable(where + QStringLiteral("the labels do not keep the ends at 160 px")));
+                    QVERIFY2(widthKeepsTheEnds(knob, hint.width()),
+                             qPrintable(where + QStringLiteral("the labels do not keep the ends there")));
+                    QVERIFY2(!widthKeepsTheEnds(knob, hint.width() - 1),
+                             qPrintable(where + QStringLiteral("the labels keep the ends at %1").arg(hint.width() - 1)));
+                    QCOMPARE(knob.sizeHint(), hint);
+                }
+            }
+        }
+    }
+    QVERIFY2(checked > 0, "no configuration whose labels do not keep the ends at 160 px");
+    qInfo("%d configurations whose labels need more than 160 px", checked);
 }
 
 // #226: the ink of the readout is measured on a raster once per text, font and DPR: a repaint of a text measured before
