@@ -520,6 +520,24 @@ bool metricsWithoutLetterSpacing()
 const char kQt62LetterSpacingSkip[] =
     "Qt 6.2 leaves the letter spacing out of boundingRect() and tightBoundingRect() (#226, docs/widgets.md)";
 
+// #226: whether \a font has the glyphs of \a texts. Where no font is installed (or the font lacks them) Qt draws each
+// missing glyph as a box, whose antialiased edges and metrics (no letter spacing, as Qt 6.2) are not those of text:
+// there the pixel tests that depend on the shape of the glyphs skip, and the layout is checked through the test hook
+// (approved by the maintainer, as for the Compass; listed in tests/expected_skips.json for the configurations without
+// fonts)
+bool glyphsInFont(const QFont &font, const QStringList &texts)
+{
+    const QFontMetricsF fm(font);
+    for (const QString &text : texts) {
+        for (const QChar ch : text) {
+            if (!ch.isSpace() && !fm.inFont(ch)) return false;
+        }
+    }
+    return true;
+}
+const char kNoGlyphsSkip[] = "no glyphs for these texts in this font: drawn as boxes (#226), the layout is checked "
+                             "through the test hook";
+
 void configureMinimumCase(IndustrialKnob &knob, const MinimumCase &c, const QString &fontName)
 {
     if (fontName == QLatin1String("test font")) knob.setFont(knobTestFont());
@@ -1637,8 +1655,28 @@ void tst_IndustrialKnob::dragPastTheMaximumDoesNotReachZero()
 void tst_IndustrialKnob::minimumSizeHintLimits()
 {
     IndustrialKnob knob;
-    QCOMPARE(knob.minimumSizeHint(), QSize(80, 90));
-    QCOMPARE(knob.sizeHint(), QSize(160, 180));
+    // 80 x 90 with the application font of the CI, DejaVu Sans 9 pt (#226: the default knob stays there). With another
+    // font (no font installed: box glyphs) the minimum is the smallest width, from 80 px, at which the readout fits the
+    // pod at 7 pt and the labels keep the ends, at both heights
+    const bool dejaVu = QFontInfo(QApplication::font()).family() == QLatin1String("DejaVu Sans");
+    const QSize minimum = knob.minimumSizeHint();
+    if (dejaVu) {
+        QCOMPARE(minimum, QSize(80, 90));
+    } else {
+        const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
+        const auto fits = [&](int width) {
+            return readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, width)) && widthKeepsTheEnds(knob, width);
+        };
+        const QString where = QStringLiteral("%1: minimum %2 x %3: ")
+                                  .arg(QFontInfo(QApplication::font()).family()).arg(minimum.width()).arg(minimum.height());
+        QVERIFY2(minimum.width() >= 80 && minimum.height() == (minimum.width() * 9 + 7) / 8,
+                 qPrintable(where + QStringLiteral("not at least 80 x 90 in the proportions")));
+        QVERIFY2(fits(minimum.width()), qPrintable(where + QStringLiteral("the readout or the labels do not fit")));
+        QVERIFY2(minimum.width() == 80 || !fits(minimum.width() - 1),
+                 qPrintable(where + QStringLiteral("they fit at %1").arg(minimum.width() - 1)));
+        qInfo("%s", qPrintable(where + QStringLiteral("not DejaVu Sans, checked on its properties")));
+    }
+    QCOMPARE(knob.sizeHint(), minimum.expandedTo(QSize(160, 180)));
     for (double span : {180.0, 270.0, 360.0}) {
         for (double maximum : {1.0, 100.0, 1e7, 1e15, 1e30}) {
             for (int precision : {0, 6}) {
@@ -1659,7 +1697,7 @@ void tst_IndustrialKnob::minimumSizeHintLimits()
     IndustrialKnob turn;
     turn.setSpanAngle(360.0);
     turn.setValueDisplayVisible(false);
-    QCOMPARE(turn.minimumSizeHint(), QSize(80, 90));
+    if (dejaVu) QCOMPARE(turn.minimumSizeHint(), QSize(80, 90));
 }
 
 void tst_IndustrialKnob::minimumSizeKeepsTheEnds_data()
@@ -2488,6 +2526,13 @@ void tst_IndustrialKnob::labelPixelsKeepADevicePixelClear()
     QString error;
     QVERIFY2(setUpMinimumRow(knob, caseIndex, fontName, extra, &error), qPrintable(error));
     const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
+    // The letter-spaced font drawn as boxes: their metrics leave the spacing out (as Qt 6.2), so the boxes are measured
+    // narrower than they are drawn. The layout is checked by labelsKeepOutOfThePodOnTheLayout and
+    // labelsKeepAGapFromTheTicksOnTheLayout
+    if (fontName == QLatin1String("test font")
+        && !glyphsInFont(knob.font(), QStringList(layout.texts.begin(), layout.texts.end()))) {
+        QIW_SKIP(kNoGlyphsSkip);
+    }
     const double dpr = knob.devicePixelRatioF();
     const double clear = 1.0 / dpr; // One device pixel, in logical px
     const QString where = QStringLiteral("%1x%2: ").arg(knob.width()).arg(knob.height());
@@ -2589,6 +2634,9 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
     QString error;
     QVERIFY2(setUpMinimumRow(knob, caseIndex, fontName, extra, &error), qPrintable(error));
     const double dpr = knob.devicePixelRatioF();
+    // Drawn as boxes, the readout is checked inside the pod border, not centred: the antialiased edges of the boxes
+    // leave margins that differ by 3 device px at a fractional DPR. Its layout is checked by readoutFitsThePodOnTheLayout
+    const bool glyphs = glyphsInFont(knob.font(), widestReadoutCandidates(knob));
     for (const double value : {knob.minimum(), knob.maximum()}) {
         knob.setValue(value);
         const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
@@ -2624,10 +2672,11 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
 #endif
         const double left = ink.left() - innerDevice.left();
         const double right = innerDevice.right() - (ink.right() + 1);
-        QVERIFY2(std::abs(left - right) <= maxMarginDifference + 1e-9,
+        QVERIFY2(!glyphs || std::abs(left - right) <= maxMarginDifference + 1e-9,
                  qPrintable(where + QStringLiteral("readout margins %1 (left) and %2 (right) device px")
                                         .arg(left, 0, 'f', 2).arg(right, 0, 'f', 2)));
     }
+    if (!glyphs) QIW_SKIP(kNoGlyphsSkip);
 }
 
 // #226 (b): where the readout decides the minimum (the test hook says so: one pixel narrower it does not fit the pod),

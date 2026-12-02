@@ -179,6 +179,30 @@
         "linux qt6.2 ci 2"
       ],
       "reason": "#226: Qt 6.2 leaves the letter spacing out of QFontMetricsF::boundingRect() and tightBoundingRect() and draws it, so with the letter-spaced test font the knob measures its labels and readout narrower than they are drawn (docs/widgets.md, known limitation); approved by the maintainer for Qt 6.2.x only"
+    },
+    {
+      "test": "tst_IndustrialKnob",
+      "function": "labelPixelsKeepADevicePixelClear",
+      "data": ".*, test font, minimum \\+ \\d+x\\d+",
+      "configurations": [
+        "no fonts 1",
+        "no fonts 1.25",
+        "no fonts 1.5",
+        "no fonts 2"
+      ],
+      "reason": "#226: with no font installed Qt draws each glyph as a box, and the metrics of the boxes leave the letter spacing of the test font out (as Qt 6.2), so the labels are measured narrower than they are drawn: the labels are checked on the layout by labelsKeepOutOfThePodOnTheLayout and labelsKeepAGapFromTheTicksOnTheLayout; approved by the maintainer, as for the Compass"
+    },
+    {
+      "test": "tst_IndustrialKnob",
+      "function": "readoutPixelsInsideThePod",
+      "data": ".*",
+      "configurations": [
+        "no fonts 1",
+        "no fonts 1.25",
+        "no fonts 1.5",
+        "no fonts 2"
+      ],
+      "reason": "#226: with no font installed Qt draws each glyph as a box, whose antialiased edges leave margins that differ by 3 device px at a fractional DPR: the readout pixels are checked inside the pod border before the skip, its centring is not, and its layout is checked by readoutFitsThePodOnTheLayout; approved by the maintainer, as for the Compass"
     }
   ]
 }
