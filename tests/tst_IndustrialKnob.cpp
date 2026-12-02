@@ -795,8 +795,8 @@ private Q_SLOTS:
     void labelsKeepOutOfThePodOnTheLayout();
     void labelsKeepAGapFromTheTicksOnTheLayout_data();
     void labelsKeepAGapFromTheTicksOnTheLayout();
-    void labelPixelsClearOfThePodAndTheTicks_data();
-    void labelPixelsClearOfThePodAndTheTicks();
+    void labelPixelsKeepADevicePixelClear_data();
+    void labelPixelsKeepADevicePixelClear();
     void readoutFitsThePodOnTheLayout_data();
     void readoutFitsThePodOnTheLayout();
     void readoutPixelsInsideThePod_data();
@@ -2411,12 +2411,15 @@ void tst_IndustrialKnob::labelsKeepAGapFromTheTicksOnTheLayout()
     }
 }
 
-// #226 (a), (c): the pixels of the labels, from two renders that differ only in textColor, with and without fonts:
-// none in the pod, its border or the margin beyond it, and none within the rasterization margin of the drawn end of
-// the ticks (the scale radius and the round cap of their pen)
-void tst_IndustrialKnob::labelPixelsClearOfThePodAndTheTicks_data() { addMinimumRows(); }
+// #226 (a), (c), rule A of the maintainer: the distances of the labels are laid out on the metrics of Qt (the tests
+// above, through the hook), and the ink may enter them: the glyphs leave the box of the metrics by up to about 1.7
+// logical px (docs/widgets.md). On the pixels, the ink of every label drawn leaves at least one device pixel clear of
+// the pod (its rectangle with the border), of the drawn end of the ticks (the scale radius and the round cap of their
+// pen), of the edge of the widget and of the ink of every other label. The ink: the pixels that differ between two
+// renders that differ only in textColor, each given to the label whose box of the metrics is nearest
+void tst_IndustrialKnob::labelPixelsKeepADevicePixelClear_data() { addMinimumRows(); }
 
-void tst_IndustrialKnob::labelPixelsClearOfThePodAndTheTicks()
+void tst_IndustrialKnob::labelPixelsKeepADevicePixelClear()
 {
     QFETCH(int, caseIndex);
     QFETCH(QString, fontName);
@@ -2426,32 +2429,58 @@ void tst_IndustrialKnob::labelPixelsClearOfThePodAndTheTicks()
     QVERIFY2(setUpMinimumRow(knob, caseIndex, fontName, extra, &error), qPrintable(error));
     const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
     const double dpr = knob.devicePixelRatioF();
-    const QRectF keepOut = podKeepOut(layout.pod);
+    const double clear = 1.0 / dpr; // One device pixel, in logical px
+    const QString where = QStringLiteral("%1x%2: ").arg(knob.width()).arg(knob.height());
+    const QRectF pod = layout.pod.adjusted(-kPodPen * 0.5, -kPodPen * 0.5, kPodPen * 0.5, kPodPen * 0.5);
     const QPointF centre(layout.geometry.centerX, layout.geometry.centerY);
-    const double tickEnd = layout.geometry.scaleRadius + kTickCap + kRasterMargin;
+    const double tickEnd = layout.geometry.scaleRadius + kTickCap;
     const QVector<QPoint> pixels = pixelsOf(knob, [](IndustrialKnob &k, const QColor &c) { k.setTextColor(c); });
     QVERIFY2(pixels.size() > 20, "no label drawn in textColor");
-    int inPod = 0;
-    int onTicks = 0;
-    QRectF firstInPod;
-    QRectF firstOnTicks;
+    QVERIFY(!layout.drawn.empty());
+
+    // Free space between two rectangles along the axis that separates them (negative: they overlap)
+    const auto gap = [](const QRectF &a, const QRectF &b) {
+        return std::max({b.left() - a.right(), a.left() - b.right(), b.top() - a.bottom(), a.top() - b.bottom()});
+    };
+    std::vector<QRectF> ink(layout.drawn.size());
     for (const QPoint &p : pixels) {
         const QRectF square(p.x() / dpr, p.y() / dpr, 1.0 / dpr, 1.0 / dpr);
-        if (square.intersects(keepOut)) {
-            if (inPod++ == 0) firstInPod = square;
+        size_t nearest = 0;
+        double nearestDistance = std::numeric_limits<double>::infinity();
+        for (size_t j = 0; j < layout.drawn.size(); ++j) {
+            const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(layout.drawn[j])];
+            const double d = distanceToRect(square.center(), QRectF(box.x, box.y, box.w, box.h));
+            if (d < nearestDistance) {
+                nearestDistance = d;
+                nearest = j;
+            }
+        }
+        ink[nearest] = ink[nearest].isNull() ? square : ink[nearest].united(square);
+        const QString pixel = QStringLiteral("label \"%1\", pixel %2: ")
+                                  .arg(layout.texts[static_cast<size_t>(layout.drawn[nearest])], describeRect(square));
+        if (layout.podVisible) {
+            QVERIFY2(gap(square, pod) >= clear - 1e-9,
+                     qPrintable(where + pixel + QStringLiteral("%1 px from the pod %2")
+                                            .arg(gap(square, pod), 0, 'f', 2).arg(describeRect(pod))));
         }
         // The nearest point of the pixel to the centre of the dial
-        if (distanceToRect(centre, square) < tickEnd - 1e-9) {
-            if (onTicks++ == 0) firstOnTicks = square;
+        QVERIFY2(distanceToRect(centre, square) >= tickEnd + clear - 1e-9,
+                 qPrintable(where + pixel + QStringLiteral("%1 px from the centre, the ticks end at %2")
+                                        .arg(distanceToRect(centre, square), 0, 'f', 2).arg(tickEnd, 0, 'f', 2)));
+        QVERIFY2(square.left() >= clear - 1e-9 && square.top() >= clear - 1e-9
+                     && square.right() <= knob.width() - clear + 1e-9 && square.bottom() <= knob.height() - clear + 1e-9,
+                 qPrintable(where + pixel + QStringLiteral("less than one device pixel from the edge")));
+    }
+    for (size_t j = 0; j < ink.size(); ++j) {
+        for (size_t k = j + 1; k < ink.size(); ++k) {
+            if (ink[j].isNull() || ink[k].isNull()) continue;
+            QVERIFY2(gap(ink[j], ink[k]) >= clear - 1e-9,
+                     qPrintable(where + QStringLiteral("labels \"%1\" (ink %2) and \"%3\" (ink %4) %5 px apart")
+                                            .arg(layout.texts[static_cast<size_t>(layout.drawn[j])], describeRect(ink[j]),
+                                                 layout.texts[static_cast<size_t>(layout.drawn[k])], describeRect(ink[k]))
+                                            .arg(gap(ink[j], ink[k]), 0, 'f', 2)));
         }
     }
-    QVERIFY2(inPod == 0, qPrintable(QStringLiteral("%1x%2: %3 label pixels in the pod with border and margin %4, the first %5")
-                                        .arg(knob.width()).arg(knob.height()).arg(inPod)
-                                        .arg(describeRect(keepOut), describeRect(firstInPod))));
-    QVERIFY2(onTicks == 0, qPrintable(QStringLiteral("%1x%2: %3 label pixels within %4 px of the centre (end of the ticks "
-                                                     "and margin), the first %5")
-                                          .arg(knob.width()).arg(knob.height()).arg(onTicks).arg(tickEnd, 0, 'f', 2)
-                                          .arg(describeRect(firstOnTicks))));
 }
 
 // #226 (b): from minimumSizeHint() up the readout font is the largest pixel size from 11 px down to 7 pt at which the
