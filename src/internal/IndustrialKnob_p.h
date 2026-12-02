@@ -97,7 +97,16 @@ public:
     int m_minimumWidthDpi{0}; // #226: the readout floor of 7 pt depends on the logical DPI
     // #170: ink of each label text at each font size, measured on a raster. Kept across resizes and changes of the
     // scale and never measured by a repaint of the same scale: dropped when the font or the DPR changes
-    mutable std::map<std::pair<QString, int>, internal::TextInkBox> m_labelInk;
+    // #226: with the ink, the shift of the label text to the right that keeps the letter spacing after its last
+    // character out of the centring (labelShift()); the ink is that of the shifted text, around the centre of the box
+    struct LabelInk {
+        internal::TextInkBox ink;
+        double shift{0.0};
+    };
+    mutable std::map<std::pair<QString, int>, LabelInk> m_labelInk;
+    // #226: labelBoxWidth() of each label text at each font size, with letter spacing only (without it the width is
+    // boundingRect()); dropped with m_labelInk
+    mutable std::map<std::pair<QString, int>, double> m_labelBoxWidths;
     mutable double m_labelInkDpr{0.0};
     mutable quint64 m_labelInkMeasures{0}; // Calls of measureCenteredTextInk(), for IndustrialKnobTestAccess (#177)
 
@@ -109,6 +118,7 @@ public:
         std::vector<double> angles; // Of each label, in degrees (0 = 12 o'clock, clockwise)
         std::vector<internal::LayoutRect> boxes;
         std::vector<internal::LayoutRect> ink; // Where each label really draws, for the edge of the widget
+        std::vector<double> shifts;            // labelShift() of each label, where paintEvent() draws its text
         internal::RadialScaleLabels labels;
         QRectF pod;          // The value pod at this size (#226), drawn when the value display is visible
         int readoutPixelSize{0}; // Pixel size of the readout font at this size (#226)
@@ -208,6 +218,19 @@ public:
     ScaleLayout labelsAt(const internal::KnobScaleGeometry &geometry, const QFont &widgetFont, double dpr,
                          MinimumMetrics *metrics = nullptr) const;
     static std::vector<internal::LayoutRect> drawnInk(const ScaleLayout &layout);
+    // #226: the font has letter spacing (QFont::letterSpacing(): 0 % and 100 % are none)
+    static bool letterSpaced(const QFont &font);
+    // #226: the letter spacing after the last character of a text, from the metrics: in its advance, not in its ink.
+    // 0 without letter spacing
+    static double trailingLetterSpacing(const QString &text, const QFont &font);
+    // #226: the width of the box of a label: that of boundingRect() of its text, at most the advance without the
+    // trailing letter spacing (CoreText, on macOS, counts that spacing in boundingRect(); FreeType does not)
+    static double labelBoxWidth(const QRectF &boundingRect, const QString &text, const QFont &font);
+    // #226: Qt::AlignCenter centres the advance of a text, with its trailing letter spacing. The label is drawn shifted
+    // to the right by half of that spacing, rounded to a device pixel, so that its ink is centred on its box
+    static double labelShift(const QString &text, const QFont &font, double dpr);
+    // The ink of a label (measureCenteredTextInk()) drawn with labelShift(), around the centre of its box
+    static LabelInk measureLabelInk(const QString &text, const QFont &font, double w, double h, double dpr);
     // #226: the boxes, ink and selection of the labels at a geometry into \a metrics (boxes, ink, labels), as
     // labelsAt() computes them with the same metrics; and whether the drawn ones lie inside the widget and out of
     // \a keepOut, the condition of the radius search (the first label, always drawn, is checked first)

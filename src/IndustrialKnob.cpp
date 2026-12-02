@@ -93,6 +93,7 @@ IndustrialKnobPrivate::minimumLabelSizes(int pixelSize, const QFont &widgetFont,
     if (found != metrics.sizes.end()) return found->second;
     if (m_labelInkDpr != dpr || m_labelInk.size() > kMaximumLabelInks) {
         m_labelInk.clear();
+        m_labelBoxWidths.clear();
         m_labelInkDpr = dpr;
     }
     MinimumMetrics::LabelSizes sizes;
@@ -102,7 +103,7 @@ IndustrialKnobPrivate::minimumLabelSizes(int pixelSize, const QFont &widgetFont,
     sizes.pixelSize = pixelSize;
     for (const QString &text : metrics.labelTexts) {
         const QRectF textRect = metrics.table.boundingRect(text, pixelSize);
-        sizes.labels.push_back({textRect.width(), textRect.height(), false, {}});
+        sizes.labels.push_back({labelBoxWidth(textRect, text, sizes.font), textRect.height(), false, {}});
     }
     sizes.minGap = internal::scaleLabelMinGap(metrics.table.height(pixelSize));
     return metrics.sizes.emplace(pixelSize, std::move(sizes)).first->second;
@@ -118,10 +119,10 @@ const internal::TextInkBox &IndustrialKnobPrivate::minimumLabelInk(MinimumMetric
         const std::pair<QString, int> key(text, sizes.pixelSize);
         auto ink = m_labelInk.find(key);
         if (ink == m_labelInk.end()) {
-            ink = m_labelInk.emplace(key, internal::measureCenteredTextInk(text, sizes.font, size.w, size.h, dpr)).first;
+            ink = m_labelInk.emplace(key, measureLabelInk(text, sizes.font, size.w, size.h, dpr)).first;
             ++m_labelInkMeasures;
         }
-        size.ink = ink->second;
+        size.ink = ink->second.ink;
         size.inkMeasured = true;
     }
     return size.ink;
@@ -221,6 +222,7 @@ IndustrialKnobPrivate::ScaleLayout IndustrialKnobPrivate::labelsAt(const interna
 {
     if (m_labelInkDpr != dpr || m_labelInk.size() > kMaximumLabelInks) {
         m_labelInk.clear();
+        m_labelBoxWidths.clear();
         m_labelInkDpr = dpr;
     }
 
@@ -242,8 +244,17 @@ IndustrialKnobPrivate::ScaleLayout IndustrialKnobPrivate::labelsAt(const interna
         const QRectF textRect = metrics ? metrics->table.boundingRect(text, geometry.labelFontPx) : fm.boundingRect(text);
         out.angles.push_back(angleOf(val));
         // #226: each label at its own radius, kKnobTickGap beyond the end of the ticks
+        double boxWidth = textRect.width();
+        if (letterSpaced(out.font)) {
+            const std::pair<QString, int> key(text, geometry.labelFontPx);
+            auto width = m_labelBoxWidths.find(key);
+            if (width == m_labelBoxWidths.end()) {
+                width = m_labelBoxWidths.emplace(key, labelBoxWidth(textRect, text, out.font)).first;
+            }
+            boxWidth = width->second;
+        }
         const internal::LayoutRect box =
-            internal::knobLabelBoxOnDevicePixel(geometry, out.angles.back(), textRect.width(), textRect.height(), dpr);
+            internal::knobLabelBoxOnDevicePixel(geometry, out.angles.back(), boxWidth, textRect.height(), dpr);
         out.boxes.push_back(box);
 
         // The glyphs can leave the rectangle of the metrics (CoreText on macOS, see #31 / #35): the edge of the
@@ -251,16 +262,54 @@ IndustrialKnobPrivate::ScaleLayout IndustrialKnobPrivate::labelsAt(const interna
         const std::pair<QString, int> key(text, geometry.labelFontPx);
         auto ink = m_labelInk.find(key);
         if (ink == m_labelInk.end()) {
-            ink = m_labelInk.emplace(key, internal::measureCenteredTextInk(text, out.font, box.w, box.h, dpr)).first;
+            ink = m_labelInk.emplace(key, measureLabelInk(text, out.font, box.w, box.h, dpr)).first;
                 ++m_labelInkMeasures;
         }
-        const double centerX = box.x + box.w * 0.5;
-        const double centerY = box.y + box.h * 0.5;
-        out.ink.push_back({centerX + ink->second.left, centerY + ink->second.top, ink->second.right - ink->second.left,
-                           ink->second.bottom - ink->second.top});
+        out.ink.push_back(inkOfBox(box, ink->second.ink));
+        out.shifts.push_back(ink->second.shift);
     }
     const double labelHeight = metrics ? metrics->table.height(geometry.labelFontPx) : fm.height();
     out.labels = internal::layoutRadialScaleLabels(out.boxes, internal::scaleLabelMinGap(labelHeight));
+    return out;
+}
+
+bool IndustrialKnobPrivate::letterSpaced(const QFont &font)
+{
+    const double spacing = font.letterSpacing();
+    return font.letterSpacingType() == QFont::AbsoluteSpacing ? spacing != 0.0 : spacing != 0.0 && spacing != 100.0;
+}
+
+double IndustrialKnobPrivate::trailingLetterSpacing(const QString &text, const QFont &font)
+{
+    if (!letterSpaced(font) || text.isEmpty()) return 0.0;
+    QFont plain = font;
+    plain.setLetterSpacing(QFont::PercentageSpacing, 100.0);
+    // The last character, with its surrogate pair
+    const QString last = text.right(text.size() > 1 && text.back().isLowSurrogate() ? 2 : 1);
+    return QFontMetricsF(font).horizontalAdvance(last) - QFontMetricsF(plain).horizontalAdvance(last);
+}
+
+double IndustrialKnobPrivate::labelBoxWidth(const QRectF &boundingRect, const QString &text, const QFont &font)
+{
+    const double trailing = trailingLetterSpacing(text, font);
+    if (trailing == 0.0) return boundingRect.width();
+    // The width only: without any font installed boundingRect() starts at x = 100000
+    return std::min(boundingRect.width(), QFontMetricsF(font).horizontalAdvance(text) - trailing);
+}
+
+double IndustrialKnobPrivate::labelShift(const QString &text, const QFont &font, double dpr)
+{
+    return std::round(trailingLetterSpacing(text, font) * 0.5 * dpr) / dpr;
+}
+
+IndustrialKnobPrivate::LabelInk IndustrialKnobPrivate::measureLabelInk(const QString &text, const QFont &font, double w,
+                                                                       double h, double dpr)
+{
+    LabelInk out;
+    out.shift = labelShift(text, font, dpr);
+    out.ink = internal::measureCenteredTextInk(text, font, w, h, dpr);
+    out.ink.left += out.shift;
+    out.ink.right += out.shift;
     return out;
 }
 
@@ -951,6 +1000,7 @@ void IndustrialKnob::changeEvent(QEvent *event)
     }
     if (event->type() == QEvent::FontChange) {
         d_ptr->m_labelInk.clear();
+        d_ptr->m_labelBoxWidths.clear();
         d_ptr->minimumSizeChanged(this);
     }
     QWidget::changeEvent(event);
@@ -1291,8 +1341,9 @@ void IndustrialKnob::renderStaticScale(const QSize &targetSize)
         const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(i)];
         // TextDontClip: the glyphs can exceed boundingRect() (CoreText on macOS, see #31 / #35);
         // the rectangle only positions the label
-        painter.drawText(QRectF(box.x, box.y, box.w, box.h), Qt::AlignCenter | Qt::TextDontClip,
-                         layout.texts[static_cast<size_t>(i)]);
+        // #226: shifted so that the letter spacing after the last character stays out of the centring (labelShift())
+        painter.drawText(QRectF(box.x + layout.shifts[static_cast<size_t>(i)], box.y, box.w, box.h),
+                         Qt::AlignCenter | Qt::TextDontClip, layout.texts[static_cast<size_t>(i)]);
     }
 
     // Static Digital Pod at bottom (if enabled)

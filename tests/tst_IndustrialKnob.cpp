@@ -66,6 +66,27 @@ double trailingSpacing(const QString &text, const QFont &font)
 }
 
 
+// The knob draws a label shifted to the right by half of that spacing, rounded to a device pixel
+double trailingSpacingShift(const QString &text, const QFont &font, double dpr)
+{
+    return std::round(trailingSpacing(text, font) * 0.5 * dpr) / dpr;
+}
+
+// The width of the box of a label: that of boundingRect(), at most the advance without the trailing spacing
+double labelBoxWidthOf(const QString &text, const QFont &font)
+{
+    // Kept per text and font: the reference search below asks for the same labels many times
+    static std::map<std::pair<QString, QString>, double> widths;
+    const std::pair<QString, QString> key(text, font.toString());
+    const auto cached = widths.find(key);
+    if (cached != widths.end()) return cached->second;
+    const QFontMetricsF fm(font);
+    const QRectF rect = fm.boundingRect(text);
+    const double trailing = trailingSpacing(text, font);
+    const double width = trailing == 0.0 ? rect.width() : std::min(rect.width(), fm.horizontalAdvance(text) - trailing);
+    return widths.emplace(key, width).first->second;
+}
+
 // The labels at a geometry
 ScaleLabels scaleLabelsAt(const IndustrialKnob &knob, const internal::KnobScaleGeometry &geometry)
 {
@@ -86,15 +107,21 @@ ScaleLabels scaleLabelsAt(const IndustrialKnob &knob, const internal::KnobScaleG
         const QString text = discrete ? QString::number(i + 1) : texts.at(i);
         const QRectF rect = fm.boundingRect(text);
         const internal::LayoutRect box = internal::knobLabelBoxOnDevicePixel(
-            geometry, knob.startAngle() + frac * knob.spanAngle(), rect.width(), rect.height(), knob.devicePixelRatioF());
+            geometry, knob.startAngle() + frac * knob.spanAngle(), labelBoxWidthOf(text, out.font), rect.height(),
+            knob.devicePixelRatioF());
         // Measured once per text, font and DPR, as the widget keeps them (#170): the box comes from the same metrics
         static std::map<std::pair<QString, QString>, internal::TextInkBox> inks;
         const std::pair<QString, QString> key(text, out.font.toString() + QString::number(knob.devicePixelRatioF()));
         auto cached = inks.find(key);
         if (cached == inks.end()) {
-            cached = inks.emplace(key, internal::measureCenteredTextInk(text, out.font, box.w, box.h, knob.devicePixelRatioF())).first;
+            // Drawn shifted by half of the trailing letter spacing
+            internal::TextInkBox measured = internal::measureCenteredTextInk(text, out.font, box.w, box.h, knob.devicePixelRatioF());
+            const double shift = trailingSpacingShift(text, out.font, knob.devicePixelRatioF());
+            measured.left += shift;
+            measured.right += shift;
+            cached = inks.emplace(key, measured).first;
         }
-        const internal::TextInkBox ink = cached->second;
+        internal::TextInkBox ink = cached->second;
         out.texts.push_back(text);
         out.boxes.push_back(box);
         out.ink.push_back({box.x + box.w * 0.5 + ink.left, box.y + box.h * 0.5 + ink.top, ink.right - ink.left, ink.bottom - ink.top});
