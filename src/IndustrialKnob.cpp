@@ -520,6 +520,8 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
         return width;
     };
     const int width = search();
+    m_lastMinimumReadoutDecided =
+        width > kMinimumWidth && width < kSearchLimit && !readoutFitsAtWidth(width - 1, readout);
     m_lastMinimumMeasures = minimum.table.measures();
     m_lastMinimumFitted = std::move(minimum.fitted);
     m_lastMinimumLabelFormats = m_labelFormats - formatsBefore;

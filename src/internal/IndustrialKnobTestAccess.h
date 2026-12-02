@@ -36,6 +36,11 @@ public:
         return knob.d_ptr->m_lastMinimumFitted;
     }
 
+    // #226: the readout decided the last computation of minimumSizeHint(): one pixel narrower it does not fit the pod
+    static bool lastMinimumReadoutDecided(const IndustrialKnob &knob) {
+        return knob.d_ptr->m_lastMinimumReadoutDecided;
+    }
+
     // The real text measures of the last computation of minimumSizeHint(); empty without the table
     static std::vector<TextMetricsTable::Measure> lastMinimumMeasures(const IndustrialKnob &knob) {
         return knob.d_ptr->m_lastMinimumMeasures;

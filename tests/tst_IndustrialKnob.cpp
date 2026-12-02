@@ -1711,30 +1711,39 @@ void tst_IndustrialKnob::minimumSizeHintFollowsConfiguration_data()
     QTest::addColumn<Change>("prepare");
     QTest::addColumn<Change>("change");
     QTest::addColumn<bool>("hintChanges");
+    QTest::addColumn<bool>("readoutDecides"); // The minimum before the change is decided by the readout (test hook)
 
     const Change nothing = [](IndustrialKnob &) {};
     const Change longRange = [](IndustrialKnob &k) { k.setRange(0.0, 1e12); };
-    QTest::addRow("range") << nothing << Change([](IndustrialKnob &k) { k.setRange(0.0, 1e12); }) << true;
-    QTest::addRow("maximum") << nothing << Change([](IndustrialKnob &k) { k.setMaximum(1e12); }) << true;
+    QTest::addRow("range") << nothing << Change([](IndustrialKnob &k) { k.setRange(0.0, 1e12); }) << true << false;
+    QTest::addRow("maximum") << nothing << Change([](IndustrialKnob &k) { k.setMaximum(1e12); }) << true << false;
     QTest::addRow("precision") << Change([](IndustrialKnob &k) { k.setRange(0.0, 123456789.5); })
-                               << Change([](IndustrialKnob &k) { k.setPrecision(1); }) << true;
-    QTest::addRow("mode") << longRange << Change([](IndustrialKnob &k) { k.setMode(IndustrialKnob::KnobMode::Discrete); }) << true;
-    QTest::addRow("span angle") << longRange << Change([](IndustrialKnob &k) { k.setSpanAngle(360.0); }) << true;
-    QTest::addRow("start angle") << longRange << Change([](IndustrialKnob &k) { k.setStartAngle(-90.0); }) << false;
-    QTest::addRow("major ticks") << longRange << Change([](IndustrialKnob &k) { k.setMajorTicks(4); }) << false;
+                               << Change([](IndustrialKnob &k) { k.setPrecision(1); }) << true << false;
+    QTest::addRow("mode") << longRange << Change([](IndustrialKnob &k) { k.setMode(IndustrialKnob::KnobMode::Discrete); }) << true << false;
+    QTest::addRow("span angle") << longRange << Change([](IndustrialKnob &k) { k.setSpanAngle(360.0); }) << true << false;
+    QTest::addRow("start angle") << longRange << Change([](IndustrialKnob &k) { k.setStartAngle(-90.0); }) << false << false;
+    QTest::addRow("major ticks") << longRange << Change([](IndustrialKnob &k) { k.setMajorTicks(4); }) << false << false;
     QTest::addRow("discrete steps") << Change([](IndustrialKnob &k) { k.setMode(IndustrialKnob::KnobMode::Discrete); })
-                                    << Change([](IndustrialKnob &k) { k.setDiscreteSteps(100); }) << false;
+                                    << Change([](IndustrialKnob &k) { k.setDiscreteSteps(100); }) << false << false;
     // #226: the readout is part of the minimum
-    QTest::addRow("unit") << nothing << Change([](IndustrialKnob &k) { k.setUnit(QStringLiteral("kilopascal")); }) << true;
+    QTest::addRow("unit") << nothing << Change([](IndustrialKnob &k) { k.setUnit(QStringLiteral("kilopascal")); }) << true << false;
+    // The first configuration whose minimum the readout decides (it does not fit the pod one pixel narrower), found
+    // through the test hook: hiding the value display must change that minimum. The longest unit first, so that the
+    // readout sets the minimum alone: with the integer metrics of Windows the readout of 0-8000 RPM decides 91 px, and
+    // the labels without the pod need 91 px too, so hiding the readout changes nothing there
     QTest::addRow("value display") << Change([](IndustrialKnob &k) {
-        k.setRange(0.0, 8000.0);
-        k.setUnit(QStringLiteral("RPM"));
-    }) << Change([](IndustrialKnob &k) { k.setValueDisplayVisible(false); }) << true;
+        for (const char *unit : {"kilopascal abs", "kilopascal", "bar abs", "kPa", "RPM"}) {
+            k.setRange(0.0, 8000.0);
+            k.setUnit(QString::fromLatin1(unit));
+            static_cast<void>(k.minimumSizeHint());
+            if (internal::IndustrialKnobTestAccess::lastMinimumReadoutDecided(k)) return;
+        }
+    }) << Change([](IndustrialKnob &k) { k.setValueDisplayVisible(false); }) << true << true;
     QTest::addRow("font") << longRange << Change([](IndustrialKnob &k) {
         QFont wide = k.font();
         wide.setStretch(200);
         k.setFont(wide);
-    }) << false; // Without fonts no property of the font changes the metrics at a pixel size
+    }) << false << false; // Without fonts no property of the font changes the metrics at a pixel size
 }
 
 // #170: minimumSizeHint() is that of a new knob with the same configuration after every setter it depends on, and the
@@ -1745,6 +1754,7 @@ void tst_IndustrialKnob::minimumSizeHintFollowsConfiguration()
     QFETCH(Change, prepare);
     QFETCH(Change, change);
     QFETCH(bool, hintChanges);
+    QFETCH(bool, readoutDecides);
 
     QWidget parent;
     auto *layout = new QVBoxLayout(&parent);
@@ -1756,6 +1766,8 @@ void tst_IndustrialKnob::minimumSizeHintFollowsConfiguration()
     QVERIFY(QTest::qWaitForWindowExposed(&parent));
 
     const int before = knob->minimumSizeHint().width();
+    QVERIFY2(!readoutDecides || internal::IndustrialKnobTestAccess::lastMinimumReadoutDecided(*knob),
+             "no configuration whose minimum the readout decides");
     QCOMPARE(layout->minimumSize().width(), before);
 
     // Also where the value stays the same: a setter that does not call updateGeometry() posts no request
@@ -2484,29 +2496,31 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
     }
 }
 
-// #226 (b): where the readout does not fit at the floor of 80 x 90, the minimum is the smallest width at which its
-// widest text fits at 7 pt, and no more; the default configuration stays at 80 x 90 (minimumSizeHintLimits)
+// #226 (b): where the readout decides the minimum (the test hook says so: one pixel narrower it does not fit the pod),
+// the minimum is the smallest width at which its widest text fits at 7 pt, and no more, by the formulas of this test.
+// Where the labels decide, the minimum is checked by searchEqualsTheReference; the default configuration stays at
+// 80 x 90 (minimumSizeHintLimits)
 void tst_IndustrialKnob::minimumIsTheSmallestSizeTheReadoutFits()
 {
     int checked = 0;
-    for (const MinimumCase &c : kMinimumCases) {
+    for (const MinimumCase &c : kTableCases) {
         for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
             IndustrialKnob knob;
             configureMinimumCase(knob, c, font);
             const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
             const int hint = knob.minimumSizeHint().width();
-            const QString where = QStringLiteral("%1, %2: minimum %3: ").arg(QLatin1String(c.name), font).arg(hint);
-            if (readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, 80.0))) {
+            if (!internal::IndustrialKnobTestAccess::lastMinimumReadoutDecided(knob)) {
                 continue;
             }
             ++checked;
+            const QString where = QStringLiteral("%1, %2: minimum %3: ").arg(QLatin1String(c.name), font).arg(hint);
             QVERIFY2(readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, hint)),
                      qPrintable(where + QStringLiteral("the readout does not fit at 7 pt")));
             QVERIFY2(!readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, hint - 1)),
                      qPrintable(where + QStringLiteral("the readout fits at %1").arg(hint - 1)));
         }
     }
-    QVERIFY2(checked > 0, "no configuration whose readout needs more than 80 px");
+    QVERIFY2(checked > 0, "no configuration whose minimum the readout decides");
 }
 
 // #226 (c): the four-digit labels of 0-8000 next to 3 and 9 o'clock (7200 and 1600) are drawn, and kept clear of the

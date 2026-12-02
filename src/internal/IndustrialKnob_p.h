@@ -240,6 +240,8 @@ public:
     bool m_minimumWithoutTable{false};
     mutable std::vector<internal::TextMetricsTable::Measure> m_lastMinimumMeasures;
     mutable std::vector<FittedSize> m_lastMinimumFitted; // The sizes and radii of the last search (#226)
+    // #226: the readout decided the last minimum: it does not fit the pod one pixel narrower (for the test hook)
+    mutable bool m_lastMinimumReadoutDecided{false};
     mutable quint64 m_labelFormats{0}; // Labels formatted by labelTexts() so far
     mutable quint64 m_lastMinimumLabelFormats{0};
     // Clockwise from the start of the scale, in [0, 360), around the dial as it is drawn
