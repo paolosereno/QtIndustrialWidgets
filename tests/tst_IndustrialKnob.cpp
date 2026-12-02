@@ -2485,9 +2485,15 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
                                         .arg(innerDevice.left(), 0, 'f', 1).arg(innerDevice.right(), 0, 'f', 1)
                                         .arg(innerDevice.top(), 0, 'f', 1).arg(innerDevice.bottom(), 0, 'f', 1)));
         // Centred as the Compass readout (approved by the maintainer, #226): the margins to the left and right differ
-        // by 2 device px at most, 3 with the test font at a fractional DPR
-        const bool testFontAtFractionalDpr = fontName == QLatin1String("test font") && dpr != std::round(dpr);
-        const double maxMarginDifference = testFontAtFractionalDpr ? 3.0 : 2.0;
+        // by 2 device px at most. On Windows at a fractional DPR 3, for any font: there the text drawn on the widget,
+        // with full hinting, lands 1 device px to the right of the same text drawn on the image the knob measures its
+        // ink on (measured in the CI probe of #226, run 46720561931: 1 device px at DPR 1.25 and 1.5, none at 1 and 2,
+        // with the application font and the test font alike)
+#ifdef Q_OS_WIN
+        const double maxMarginDifference = dpr != std::round(dpr) ? 3.0 : 2.0;
+#else
+        const double maxMarginDifference = 2.0;
+#endif
         const double left = ink.left() - innerDevice.left();
         const double right = innerDevice.right() - (ink.right() + 1);
         QVERIFY2(std::abs(left - right) <= maxMarginDifference + 1e-9,
@@ -2909,6 +2915,7 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap_data()
     const Row rows[] = {{"220x240", QSize(220, 240), 0},
                         {"160x180", QSize(160, 180), 0},
                         {"minimum", QSize(), 0},
+                        {"48x54", QSize(48, 54), 0},
                         {"45 % of the cap", QSize(), static_cast<int>(CapRegime::Proportional)},
                         {"12 px", QSize(), static_cast<int>(CapRegime::Minimum)},
                         {"80 % of the cap", QSize(), static_cast<int>(CapRegime::Maximum)}};
@@ -2974,17 +2981,24 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
     const QImage inverted = renderKnob(knob);
     knob.setTextColor(text);
 
-    // The cap as drawn: the inner face, 0.84 x 0.90 of the grip (the proportions of paintEvent()). The grip is measured
-    // on the pixels, outline included, so the side expected from it is good to 1 px
-    const double cap = 2.0 * dial.grip * 0.84 * 0.90;
+    // The side of the mark by the formula of this test, from the cap of the dial the test hook reports (the inner face,
+    // capOfRadius()): 45 % of the cap, at least 12 px, at most 80 %. The box of the mark the knob reports must have it
+    const internal::KnobScaleGeometry geometry = internal::IndustrialKnobTestAccess::layout(knob).geometry;
+    const double cap = capOfRadius(geometry.radius);
     const double side = std::min(std::max(0.45 * cap, 12.0), 0.80 * cap);
-    const std::pair<QPointF, double> disc = internal::IndustrialKnobTestAccess::stateMarkDisc(knob);
+    const QString where = QStringLiteral("%1x%2, cap %3 px: ").arg(knob.width()).arg(knob.height()).arg(cap, 0, 'f', 2);
     if (regime != 0) {
-        const double hookCap = capOfRadius(internal::IndustrialKnobTestAccess::layout(knob).geometry.radius);
-        QVERIFY2(capInRegime(hookCap, static_cast<CapRegime>(regime)),
-                 qPrintable(QStringLiteral("%1x%2: cap %3 out of the regime").arg(knob.width()).arg(knob.height()).arg(hookCap)));
-        qInfo("%dx%d: cap %.2f px (from the pixels %.2f)", knob.width(), knob.height(), hookCap, cap);
+        QVERIFY2(capInRegime(cap, static_cast<CapRegime>(regime)), qPrintable(where + QStringLiteral("out of the regime")));
     }
+    const QRectF box = disabled ? internal::IndustrialKnobTestAccess::disabledMarkRect(knob)
+                                : internal::IndustrialKnobTestAccess::padlockRect(knob);
+    const double expectedWidth = disabled ? side : side * 0.714;
+    QVERIFY2(std::abs(box.height() - side) < 1e-9 && std::abs(box.width() - expectedWidth) < 1e-9
+                 && std::abs(box.center().x() - geometry.centerX) < 1e-9 && std::abs(box.center().y() - geometry.centerY) < 1e-9,
+             qPrintable(where + QStringLiteral("box of the mark %1 x %2 at (%3, %4); expected %5 x %6 at the centre (%7, %8)")
+                                    .arg(box.width()).arg(box.height()).arg(box.center().x()).arg(box.center().y())
+                                    .arg(expectedWidth).arg(side).arg(geometry.centerX).arg(geometry.centerY)));
+    const std::pair<QPointF, double> disc = internal::IndustrialKnobTestAccess::stateMarkDisc(knob);
     const QPointF centre = disc.first;
     const double discRadius = disc.second;
     QVERIFY2(std::hypot(centre.x() - dial.center.x(), centre.y() - dial.center.y()) < 1.0, "the disc is not at the centre");
@@ -3023,20 +3037,20 @@ void tst_IndustrialKnob::stateMarkStandsOnADiscAtTheCentreOfTheCap()
     QVERIFY(!inkBox.isEmpty());
     const int area = static_cast<int>(std::round(dpr * dpr));
     QVERIFY2(contrasting >= 12 * area, qPrintable(QStringLiteral("%1 pixels of the mark differ in lightness by 0.25 or more").arg(contrasting)));
-    const double inkHeight = inkBox.height() / dpr;
-    const double inkWidth = inkBox.width() / dpr;
-    QVERIFY2(std::abs(inkHeight - side) <= 1.5,
-             qPrintable(QStringLiteral("the mark is %1 px high; expected %2 px (cap %3 px)").arg(inkHeight).arg(side).arg(cap)));
-    QVERIFY2(std::abs(inkWidth - (disabled ? side : side * 0.714)) <= 1.5,
-             qPrintable(QStringLiteral("the mark is %1 px wide; expected %2 px").arg(inkWidth).arg(disabled ? side : side * 0.714)));
+    // The mark drawn fills its box: each side of its ink within 1 device px of the box
+    const QRectF boxDevice(box.topLeft() * dpr, box.bottomRight() * dpr);
+    QVERIFY2(std::abs(inkBox.left() - boxDevice.left()) <= 1.0 && std::abs(inkBox.right() + 1 - boxDevice.right()) <= 1.0
+                 && std::abs(inkBox.top() - boxDevice.top()) <= 1.0 && std::abs(inkBox.bottom() + 1 - boxDevice.bottom()) <= 1.0,
+             qPrintable(where + QStringLiteral("ink of the mark x %1-%2, y %3-%4 device px; box x %5-%6, y %7-%8")
+                                    .arg(inkBox.left()).arg(inkBox.right() + 1).arg(inkBox.top()).arg(inkBox.bottom() + 1)
+                                    .arg(boxDevice.left(), 0, 'f', 2).arg(boxDevice.right(), 0, 'f', 2)
+                                    .arg(boxDevice.top(), 0, 'f', 2).arg(boxDevice.bottom(), 0, 'f', 2)));
 
     // The shape, not only a blot: the ⊘ has its ring, its bar and two empty halves; the padlock its body and the hole of
     // its shackle. The empty halves and the hole, and the pointer visible outside the disc, are guaranteed from
     // minimumSizeHint() up (as the rule of #44 for the labels): below it the mark keeps its 12 px, or 80 % of the cap,
     // and its disc may cover the pointer
     const bool fullCriterion = knob.width() >= knob.minimumSizeHint().width() && knob.height() >= knob.minimumSizeHint().height();
-    const QRectF box = disabled ? internal::IndustrialKnobTestAccess::disabledMarkRect(knob)
-                                : internal::IndustrialKnobTestAccess::padlockRect(knob);
     const double s = box.height();
     if (disabled) {
         const double ring = s * 0.42; // The centre line of the ring
