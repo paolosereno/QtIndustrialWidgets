@@ -292,7 +292,10 @@ Rotary knob (`qiw::IndustrialKnob`).
   the full radius, with the centre fixed, so that the labels stay inside the widget and out of the value pod.
   `minimumSizeHint()` is computed from the font, the configuration, the device pixel ratio and the logical DPI: the
   smallest width, never under 80 × 90, at which the labels drawn are inside the widget and out of the pod, the first
-  and last ones are drawn (with the same exception), and the widest readout fits the pod at 7 pt. The height is
+  and last ones are drawn (with the same exception), the widest readout fits the pod at 7 pt, and a third of the
+  pointer stays visible beyond the disc of the state mark (read-only and disabled, below). With the pod the labels keep
+  out of it and the dial is smaller: the pod and the pointer fix the minimum of the default knob, 86 × 97 to 88 × 99
+  with DejaVu Sans 9 pt at 96 dpi, depending on the device pixel ratio (80 × 90 without the pod). The height is
   (9 × width + 7) / 8. The search goes down from 160 px; a readout too wide for the pod at 160 px takes it up, to the
   smallest width at which the readout fits and then the labels, and so do labels that do not fit at 160 px, to the
   smallest width above it at which they fit; the search goes up to 4096 px, where it stops with a warning. Each width
@@ -334,8 +337,10 @@ Rotary knob (`qiw::IndustrialKnob`).
   - `valueCommitted()` at the release of a drag or of a key, as in the rules.
   - Read-only (`readOnly`) and disabled (#243): the padlock, or the ⊘, is drawn at the centre of the cap, on a flat
     disc of `knobColor`: 45 % of the diameter of the cap, never under 12 px nor over 80 % of the cap. The disc covers
-    the inner end of the pointer, which stays visible from 53 % to 92 % of the radius of the cap at every angle. Below
-    `minimumSizeHint()` the mark keeps its 12 px (or 80 % of the cap) and its disc can cover most of the pointer.
+    the inner end of the pointer. From `minimumSizeHint()` up at least a third of the pointer (by area) stays visible
+    beyond the disc and one logical px of its antialiased edge, at every angle (#226): the search of the minimum checks
+    it with the size of the dial. Below `minimumSizeHint()` the mark keeps its 12 px (or 80 % of the cap) and its disc
+    can cover most of the pointer.
   - Value limits (`setValueLimits()`): the band of the ticks is hatched outside them, and each limit inside the range
     has a radial stop mark longer and thicker than a tick. Past a limit a drag holds the value there until the pointer
     comes back, as at an end of the scale. In Discrete mode the operator reaches only the steps inside the limits:

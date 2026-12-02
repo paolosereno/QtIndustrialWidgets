@@ -1685,17 +1685,25 @@ void tst_IndustrialKnob::dragPastTheMaximumDoesNotReachZero()
 void tst_IndustrialKnob::minimumSizeHintLimits()
 {
     IndustrialKnob knob;
-    // 80 x 90 with the application font of the CI, DejaVu Sans 9 pt (#226: the default knob stays there). With another
-    // font (no font installed: box glyphs) the minimum is the smallest width, from 80 px, at which the readout fits the
-    // pod at 7 pt and the labels keep the ends, at both heights
+    // With the application font of the CI, DejaVu Sans 9 pt, the minimum measured at each DPR of ctest (#226: with the
+    // pod, a third of the pointer visible beyond the disc of the state mark fixes it). With another font (no font
+    // installed: box glyphs) the minimum is the smallest width, from 80 px, at which the readout fits the pod at 7 pt,
+    // the labels keep the ends and a third of the pointer stays visible, at both heights
     const bool dejaVu = QFontInfo(QApplication::font()).family() == QLatin1String("DejaVu Sans");
     const QSize minimum = knob.minimumSizeHint();
-    if (dejaVu) {
-        QCOMPARE(minimum, QSize(80, 90));
+    const double dpr = knob.devicePixelRatioF();
+    const std::map<double, QSize> dejaVuMinimum = {
+        {1.0, QSize(86, 97)}, {1.25, QSize(88, 99)}, {1.5, QSize(88, 99)}, {2.0, QSize(87, 98)}};
+    if (dejaVu && dejaVuMinimum.count(dpr) != 0) {
+        QCOMPARE(minimum, dejaVuMinimum.at(dpr));
     } else {
         const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
         const auto fits = [&](int width) {
-            return readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, width)) && widthKeepsTheEnds(knob, width);
+            const int lowest = (width * 9 + 7) / 8;
+            const int tallest = std::max(lowest, static_cast<int>(std::ceil(width / internal::kKnobSideOfHeight)));
+            return readoutFitsAt(knob, pixelSize7pt, expectedPodWidth(knob, width)) && widthKeepsTheEnds(knob, width)
+                   && pointerVisibleBeyondTheDisc(reference::fittedGeometry(knob, width, lowest).radius)
+                   && pointerVisibleBeyondTheDisc(reference::fittedGeometry(knob, width, tallest).radius);
         };
         const QString where = QStringLiteral("%1: minimum %2 x %3: ")
                                   .arg(QFontInfo(QApplication::font()).family()).arg(minimum.width()).arg(minimum.height());
@@ -2712,7 +2720,7 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
 // #226 (b): where the readout decides the minimum (the test hook says so: one pixel narrower it does not fit the pod),
 // the minimum is the smallest width at which its widest text fits at 7 pt, and no more, by the formulas of this test.
 // Where the labels decide, the minimum is checked by searchEqualsTheReference; the default configuration stays at
-// 80 x 90 (minimumSizeHintLimits)
+// at the minimum of minimumSizeHintLimits
 void tst_IndustrialKnob::minimumIsTheSmallestSizeTheReadoutFits()
 {
     int checked = 0;

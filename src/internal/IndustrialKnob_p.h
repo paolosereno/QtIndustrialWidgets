@@ -329,6 +329,28 @@ public:
         return std::min(std::max(0.45 * cap, kMinimumStateMark), 0.80 * cap);
     }
     static double stateMarkDiscRadius(const internal::KnobScaleGeometry &g) { return stateMarkSide(g) * 0.59; }
+    // The pointer as paintEvent() draws it: from kPointerInner to kPointerOuter of the cap radius, of constant width but
+    // for a tip kPointerTip px long
+    static constexpr double kPointerInner = 0.32;
+    static constexpr double kPointerOuter = 0.92;
+    static constexpr double kPointerTip = 2.0;
+    // #226, #243: at least a third of the pointer, by area, lies beyond the disc of the mark and one logical px of its
+    // antialiased edge, so the pointer stays visible in read-only and disabled. The width of the pointer cancels out
+    static bool pointerVisibleBeyondStateMark(const internal::KnobScaleGeometry &g)
+    {
+        const double cap = capRadius(g);
+        const double edge = stateMarkDiscRadius(g) + 1.0;
+        const double inner = cap * kPointerInner;
+        const double outer = cap * kPointerOuter;
+        const double tip = outer - kPointerTip;
+        double beyond = std::max(0.0, tip - std::max(edge, inner));
+        if (edge <= tip) {
+            beyond += kPointerTip * 0.5;
+        } else if (edge < outer) {
+            beyond += (outer - edge) * (outer - edge) / (2.0 * kPointerTip);
+        }
+        return 3.0 * beyond >= (tip - inner) + kPointerTip * 0.5;
+    }
     // The ⊘ of disabled: a square of stateMarkSide()
     static QRectF disabledMarkRect(const internal::KnobScaleGeometry &g)
     {

@@ -225,10 +225,11 @@ public:
      * ticks, the discrete steps, the mode and the start and span angles, and it changes with them (updateGeometry()
      * is called). It also depends on the device pixel ratio, since the labels are measured on the pixels they draw:
      * when the window moves to a monitor of another ratio, updateGeometry() is called at its next repaint.
-     * From this size up, the scale labels that are drawn stay inside the widget and the first and last
-     * ones are drawn, except that where they lie on each other even at sizeHint() only the first one is. It is never
-     * below 80 x 90 and never above sizeHint(): when the longest labels cannot keep both there, the result is
-     * sizeHint(), in the same proportions at every size.
+     * From this size up, the scale labels that are drawn stay inside the widget and out of the value display, the
+     * first and last ones are drawn (where they lie on each other at 160 x 180 only the first one is), the widest
+     * readout fits the value display at 7 pt, and a third of the pointer stays visible beyond the disc of the
+     * read-only and disabled mark (#226). It is never below 80 x 90 and never above 4096 px wide, where the search
+     * stops with a warning; sizeHint() is never below it. The height is (9 x width + 7) / 8.
      *
      * Below this size the labels that are drawn still keep their gap, but the last one can be left out or a label can
      * reach the edge of the widget.

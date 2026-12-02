@@ -485,6 +485,8 @@ bool IndustrialKnobPrivate::widthKeepsScaleEnds(int width, bool lastLabelRequire
         const QRectF pod = podRect(width, height, readout.podCap);
         const QRectF *keepOut = m_valueDisplayVisible ? &pod : nullptr;
         const internal::KnobScaleGeometry geometry = fittedGeometry(QSize(width, height), widgetFont, dpr, keepOut, metrics);
+        // #226, #243: the pointer stays visible beyond the disc of the state mark
+        if (!pointerVisibleBeyondStateMark(geometry)) return false;
         const internal::LayoutRect podOut = podKeepOut(pod);
         std::vector<int> drawn;
         bool inside = false;
@@ -1476,16 +1478,16 @@ void IndustrialKnob::paintEvent(QPaintEvent *)
     painter.drawEllipse(QPointF(0, 0), innerFace, innerFace);
 
     // 6. Laser-Etched Pointer Indicator (High contrast pointer)
-    const double ptrInner = innerFace * 0.32;
-    const double ptrOuter = innerFace * 0.92;
+    const double ptrInner = innerFace * IndustrialKnobPrivate::kPointerInner;
+    const double ptrOuter = innerFace * IndustrialKnobPrivate::kPointerOuter;
     const double ptrWidth = std::max(2.5, knobRadius * 0.07);
 
     // Pointer notch polygon (pointing towards negative Y, which rotates with painter)
     QPolygonF ptrPoly;
     ptrPoly << QPointF(-ptrWidth * 0.5, -ptrInner)
-            << QPointF(-ptrWidth * 0.5, -ptrOuter + 2.0)
+            << QPointF(-ptrWidth * 0.5, -ptrOuter + IndustrialKnobPrivate::kPointerTip)
             << QPointF(0.0, -ptrOuter)
-            << QPointF(ptrWidth * 0.5, -ptrOuter + 2.0)
+            << QPointF(ptrWidth * 0.5, -ptrOuter + IndustrialKnobPrivate::kPointerTip)
             << QPointF(ptrWidth * 0.5, -ptrInner);
 
     painter.setPen(QPen(d_ptr->m_pointerColor.darker(150), 0.8));
