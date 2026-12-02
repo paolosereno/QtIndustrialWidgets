@@ -535,6 +535,18 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
             drawn = labelsAt(preferredGeometry, widgetFont, dpr).labels.drawn;
         }
         const bool lastLabelRequired = std::find(drawn.begin(), drawn.end(), tickCount()) != drawn.end();
+        // The smallest width from \a start up at which the labels keep the ends, or the search limit with a warning
+        const auto labelsUpwardsFrom = [&](int start) {
+            int width = start;
+            while (width < kSearchLimit && !widthKeepsScaleEnds(width, lastLabelRequired, widgetFont, dpr, readout, metrics)) {
+                ++width;
+            }
+            if (width == kSearchLimit && !widthKeepsScaleEnds(width, lastLabelRequired, widgetFont, dpr, readout, metrics)) {
+                qWarning("IndustrialKnob: the scale labels do not fit below %d px; minimumSizeHint() is %d px wide",
+                         kSearchLimit, kSearchLimit);
+            }
+            return width;
+        };
 
         // #226: a readout too wide for the pod at the ceiling: the smallest width above it at which the readout fits
         // (the pod only grows with the width), then the labels, up to the search limit
@@ -550,17 +562,15 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
                 const int mid = low + (high - low) / 2;
                 (readoutFitsAtWidth(mid, readout) ? high : low) = mid;
             }
-            int width = high;
-            while (width < kSearchLimit && !widthKeepsScaleEnds(width, lastLabelRequired, widgetFont, dpr, readout, metrics)) {
-                ++width;
-            }
-            return width;
+            return labelsUpwardsFrom(high);
+        }
+        // #226: labels that do not keep the ends at the ceiling take the minimum up, as a wide readout does: to the
+        // smallest width above it at which they keep them, up to the search limit
+        if (!widthKeepsScaleEnds(ceiling, lastLabelRequired, widgetFont, dpr, readout, metrics)) {
+            return labelsUpwardsFrom(ceiling + 1);
         }
         // From the top, since a larger size is not always better: the labels grow in steps. The whole
-        // range from the result up keeps them, and the ceiling is returned even if it does not
-        if (!widthKeepsScaleEnds(ceiling, lastLabelRequired, widgetFont, dpr, readout, metrics)) {
-            return ceiling;
-        }
+        // range from the result up to the ceiling keeps them
         int width = ceiling;
         while (width > kMinimumWidth
                && widthKeepsScaleEnds(width - 1, lastLabelRequired, widgetFont, dpr, readout, metrics)) {

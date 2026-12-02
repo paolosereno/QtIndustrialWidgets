@@ -294,7 +294,8 @@ Rotary knob (`qiw::IndustrialKnob`).
   smallest width, never under 80 × 90, at which the labels drawn are inside the widget and out of the pod, the first
   and last ones are drawn (with the same exception), and the widest readout fits the pod at 7 pt. The height is
   (9 × width + 7) / 8. The search goes down from 160 px; a readout too wide for the pod at 160 px takes it up, to the
-  smallest width at which the readout fits and then the labels, up to 4096 px, where it stops with a warning. Each width
+  smallest width at which the readout fits and then the labels, and so do labels that do not fit at 160 px, to the
+  smallest width above it at which they fit; the search goes up to 4096 px, where it stops with a warning. Each width
   is checked at two heights: that of the minimum, and the one from which the dial no longer grows (its side is the
   width). In between a taller widget gives the same dial or a larger one, and labels that do not fit reach the top first
   at the lower height and the sides first at the taller one. A larger size is not always better (the labels grow in

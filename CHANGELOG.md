@@ -21,10 +21,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`Compass`: the minimum size is no longer a fixed 110 × 110** (#226). It is `minimumSizeHint()`: 184 px at 96 dpi
   with DejaVu Sans 9 pt, more with a wider font or a higher logical DPI. A `Compass` in a tight layout gets larger:
   check the layouts that hold one. See [PR #275](https://github.com/paolosereno/QtIndustrialWidgets/pull/275).
-- **`IndustrialKnob`: a wide readout makes `minimumSizeHint()` and `sizeHint()` larger** (#226). The readout font goes
-  down to 7 pt, then the minimum grows, and `sizeHint()` is never below it: −1000 to 1000 kilopascal with 2 decimals
-  needs 173 × 195 at 96 dpi with DejaVu Sans 9 pt, past 160 × 180. Check the layouts that hold a knob with a long unit or
-  many digits. See [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`IndustrialKnob`: a wide readout or wide labels make `minimumSizeHint()` and `sizeHint()` larger** (#226). The
+  readout font goes down to 7 pt, then the minimum grows, as it does for labels that do not fit at 160 px, and
+  `sizeHint()` is never below it: −1000 to 1000 kilopascal with 2 decimals needs 173 × 195 at 96 dpi with DejaVu Sans
+  9 pt, 0 to 1000000 needs 162 × 183. Check the layouts that hold a knob with a long unit or many digits. See [IndustrialKnob](docs/widgets.md#industrialknob).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and

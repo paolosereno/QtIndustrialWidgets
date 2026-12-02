@@ -712,7 +712,11 @@ int minimumWidth(const IndustrialKnob &knob)
         while (width < limit && !keeps(width)) ++width;
         return width;
     }
-    if (!keeps(ceiling)) return ceiling;
+    if (!keeps(ceiling)) {
+        int width = ceiling + 1;
+        while (width < limit && !keeps(width)) ++width;
+        return width;
+    }
     int width = ceiling;
     while (width > 80 && keeps(width - 1)) --width;
     return width;
@@ -2763,6 +2767,7 @@ void tst_IndustrialKnob::minimumGrowsPastTheSizeHintForTheLabels()
                     QVERIFY2(!widthKeepsTheEnds(knob, hint.width() - 1),
                              qPrintable(where + QStringLiteral("the labels keep the ends at %1").arg(hint.width() - 1)));
                     QCOMPARE(knob.sizeHint(), hint);
+                    qInfo("%s", qPrintable(where + QStringLiteral("the labels keep the ends from there")));
                 }
             }
         }
