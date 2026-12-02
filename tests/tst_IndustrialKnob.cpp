@@ -2707,8 +2707,8 @@ void tst_IndustrialKnob::sizeHintCoversTheMinimum()
     QCOMPARE(wide.sizeHint(), hint.expandedTo(QSize(160, 180)));
 }
 
-// #226: the search of the minimum goes past sizeHint() as far as 4096 px. A readout that does not fit even there gives
-// 4096 with a warning
+// #226: the search of the minimum goes past sizeHint() as far as 4096 px. A readout, or labels, that do not fit even
+// there give 4096 with a warning
 void tst_IndustrialKnob::minimumSearchStopsAtItsLimit()
 {
     IndustrialKnob knob;
@@ -2716,6 +2716,16 @@ void tst_IndustrialKnob::minimumSearchStopsAtItsLimit()
     QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("IndustrialKnob.*4096")));
     QCOMPARE(knob.minimumSizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
     QCOMPARE(knob.sizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
+
+    // Labels that do not fit even there, without the pod: a letter spacing far wider than any dial
+    IndustrialKnob labels;
+    labels.setValueDisplayVisible(false);
+    QFont spaced = labels.font();
+    spaced.setLetterSpacing(QFont::AbsoluteSpacing, 5000.0);
+    labels.setFont(spaced);
+    QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("IndustrialKnob.*labels.*4096")));
+    QCOMPARE(labels.minimumSizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
+    QCOMPARE(labels.sizeHint(), QSize(4096, (4096 * 9 + 7) / 8));
 }
 
 // #226: labels that do not keep the ends at 160 px, where the readout fits, take the minimum past sizeHint() as a wide
