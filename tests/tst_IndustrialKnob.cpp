@@ -2047,19 +2047,56 @@ void tst_IndustrialKnob::dprChangeOfAVisibleKnob_data()
 }
 
 // #170: a window moved to a monitor of another DPR is repainted. From that repaint the scale and the ink follow the new
-// DPR, as in a new knob, and the layout that holds the knob gets the new minimum, once, without being told by hand
+// DPR, as in a new knob, and the layout that holds the knob gets the new minimum, once, without being told by hand.
+// #226: the minimum after the change is that of a new knob at the new DPR, for every range; among the ranges, at least
+// one whose minimum differs between the two DPRs, found by asking new knobs at both DPRs (FakeDprKnob), so that a knob
+// that keeps the minimum of the old DPR fails here
 void tst_IndustrialKnob::dprChangeOfAVisibleKnob()
 {
     QFETCH(double, target);
 
-    int differs = 0;
+    struct Range {
+        double maximum;
+        int precision;
+    };
+    std::vector<Range> ranges;
     for (double maximum : {1e7, 1e8, 1e9, 1e10, 1e11, 1e12}) {
+        ranges.push_back({maximum, 0});
+    }
+    const auto minimumAt = [](double dpr, const Range &range) {
+        FakeDprKnob knob;
+        knob.fakeDpr = dpr;
+        knob.setRange(0.0, range.maximum);
+        knob.setPrecision(range.precision);
+        return knob.minimumSizeHint();
+    };
+    const auto differsAtTarget = [&](const Range &range) { return minimumAt(1.0, range) != minimumAt(target, range); };
+    if (std::none_of(ranges.begin(), ranges.end(), differsAtTarget)) {
+        bool found = false;
+        for (int precision : {0, 1, 2, 3}) {
+            for (double maximum = 10.0; maximum <= 1e12 && !found; maximum *= 10.0) {
+                for (double m : {maximum, maximum * 2.5, maximum * 8.0}) {
+                    if (!found && differsAtTarget({m, precision})) {
+                        ranges.push_back({m, precision});
+                        found = true;
+                    }
+                }
+            }
+        }
+    }
+    QVERIFY2(std::any_of(ranges.begin(), ranges.end(), differsAtTarget),
+             "no range whose minimum differs between DPR 1 and the target");
+
+    int differs = 0;
+    for (const Range &range : ranges) {
+        const double maximum = range.maximum;
         QWidget parent;
         auto *layout = new QVBoxLayout(&parent);
         layout->setContentsMargins(0, 0, 0, 0);
         auto *knob = new FakeDprKnob(&parent);
         knob->setFocusPolicy(Qt::NoFocus); // The last window shown takes the focus, and its knob draws the focus ring
         knob->setRange(0.0, maximum);
+        knob->setPrecision(range.precision);
         layout->addWidget(knob);
         parent.resize(200, 220);
         parent.show();
@@ -2086,6 +2123,7 @@ void tst_IndustrialKnob::dprChangeOfAVisibleKnob()
         fresh->fakeDpr = target;
         fresh->setFocusPolicy(Qt::NoFocus);
         fresh->setRange(0.0, maximum);
+        fresh->setPrecision(range.precision);
         freshLayout->addWidget(fresh);
         freshParent.resize(parent.size());
         freshParent.show();
