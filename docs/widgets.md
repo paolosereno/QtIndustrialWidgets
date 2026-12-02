@@ -294,8 +294,8 @@ Rotary knob (`qiw::IndustrialKnob`).
   smallest width, never under 80 × 90, at which the labels drawn are inside the widget and out of the pod, the first
   and last ones are drawn (with the same exception), the widest readout fits the pod at 7 pt, and a third of the
   pointer stays visible beyond the disc of the state mark (read-only and disabled, below). With the pod the labels keep
-  out of it and the dial is smaller: the pod and the pointer fix the minimum of the default knob, 86 × 97 to 88 × 99
-  with DejaVu Sans 9 pt at 96 dpi, depending on the device pixel ratio (80 × 90 without the pod). The height is
+  out of it and the dial is smaller: the pod and the pointer fix the minimum of the default knob, 86 × 97 to 89 × 101
+  with DejaVu Sans 9 pt at 96 dpi, depending on the platform and the device pixel ratio (80 × 90 without the pod). The height is
   (9 × width + 7) / 8. The search goes down from 160 px; a readout too wide for the pod at 160 px takes it up, to the
   smallest width at which the readout fits and then the labels, and so do labels that do not fit at 160 px, to the
   smallest width above it at which they fit; the search goes up to 4096 px, where it stops with a warning. Each width

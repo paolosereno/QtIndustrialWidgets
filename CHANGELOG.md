@@ -21,10 +21,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`Compass`: the minimum size is no longer a fixed 110 × 110** (#226). It is `minimumSizeHint()`: 184 px at 96 dpi
   with DejaVu Sans 9 pt, more with a wider font or a higher logical DPI. A `Compass` in a tight layout gets larger:
   check the layouts that hold one. See [PR #275](https://github.com/paolosereno/QtIndustrialWidgets/pull/275).
-- **`IndustrialKnob`: the minimum size of the default knob grows from 80 × 90 to 86 × 97 – 88 × 99** (#226), with
-  DejaVu Sans 9 pt at 96 dpi, by device pixel ratio, so that the pointer stays readable beside the mark of read-only and
-  disabled. A knob forced to 80 × 90 in a layout gets larger: check those layouts.
-  See [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`IndustrialKnob`: the minimum size of the default knob grows from 80 × 90 to 86 × 97 – 89 × 101** (#226), with
+  DejaVu Sans 9 pt at 96 dpi, by platform and device pixel ratio, so that the pointer stays readable beside the mark of
+  read-only and disabled. A knob forced to 80 × 90 in a layout gets larger: check those layouts. See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
 - **`IndustrialKnob`: a wide readout or wide labels make `minimumSizeHint()` and `sizeHint()` larger** (#226). The
   readout font goes down to 7 pt, then the minimum grows, as it does for labels that do not fit at 160 px, and
   `sizeHint()` is never below it: −1000 to 1000 kilopascal with 2 decimals needs 173 × 195 at 96 dpi with DejaVu Sans
@@ -74,7 +74,7 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`IndustrialKnob`: the minimum size holds the value pod, the readout and a gap to the ticks** (#226).
   `minimumSizeHint()` keeps the labels out of the pod and 4 px beyond the ticks, each label at its own radius, and the
   readout in the pod at 7 pt or more, and a third of the pointer visible beyond the disc of the state mark; the labels
-  move at every size. The default knob goes from 80 × 90 to 86 × 97 (DPR 1), 88 × 99 (1.25, 1.5), 87 × 98 (2). See
+  move at every size. The default knob goes from 80 × 90 to 86 × 97 – 89 × 101 with DejaVu Sans 9 pt. See
   [IndustrialKnob](docs/widgets.md#industrialknob).
 - **`StripChart` value axis on a round step** (#208): labels on a 1-2-5 step with the decimals of the step (0–100:
   `0 20 … 100`, was `0 16.7 33.3 …`); `horizontalDivisions` is now a hint, the most divisions. See

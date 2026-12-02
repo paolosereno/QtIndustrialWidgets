@@ -1692,8 +1692,15 @@ void tst_IndustrialKnob::minimumSizeHintLimits()
     const bool dejaVu = QFontInfo(QApplication::font()).family() == QLatin1String("DejaVu Sans");
     const QSize minimum = knob.minimumSizeHint();
     const double dpr = knob.devicePixelRatioF();
+    // Measured with DejaVu Sans on Linux (Qt 6.2.4 and later) and on Windows (installed by #274), where the same font
+    // gives another minimum, in the CI probe of #226 (run 46896525631)
+#ifdef Q_OS_WIN
+    const std::map<double, QSize> dejaVuMinimum = {
+        {1.0, QSize(88, 99)}, {1.25, QSize(89, 101)}, {1.5, QSize(88, 99)}, {2.0, QSize(87, 98)}};
+#else
     const std::map<double, QSize> dejaVuMinimum = {
         {1.0, QSize(86, 97)}, {1.25, QSize(88, 99)}, {1.5, QSize(88, 99)}, {2.0, QSize(87, 98)}};
+#endif
     if (dejaVu && dejaVuMinimum.count(dpr) != 0) {
         QCOMPARE(minimum, dejaVuMinimum.at(dpr));
     } else {
