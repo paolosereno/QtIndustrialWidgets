@@ -54,6 +54,18 @@ struct ScaleLabels {
     double minGap{0.0};
 };
 
+// #226: the letter spacing after the last character of a text (in the advance that Qt::AlignCenter centres, not in the
+// ink), from the metrics
+double trailingSpacing(const QString &text, const QFont &font)
+{
+    QFont plain = font;
+    plain.setLetterSpacing(QFont::PercentageSpacing, 100.0);
+    if (text.isEmpty() || plain == font) return 0.0;
+    const QString last = text.right(1);
+    return QFontMetricsF(font).horizontalAdvance(last) - QFontMetricsF(plain).horizontalAdvance(last);
+}
+
+
 // The labels at a geometry
 ScaleLabels scaleLabelsAt(const IndustrialKnob &knob, const internal::KnobScaleGeometry &geometry)
 {
@@ -808,6 +820,8 @@ private Q_SLOTS:
     void repaintDoesNotMeasureTheReadoutAgain();
     void searchEqualsTheReference();
     void knobTestFontResolvesToItsFamily();
+    void labelInkCentredDespiteTheLetterSpacing_data();
+    void labelInkCentredDespiteTheLetterSpacing();
 
     // #182, PR 2: read-only, value limits, mouse wheel
     void readOnlyIgnoresTheOperatorInput();
@@ -2733,6 +2747,94 @@ void tst_IndustrialKnob::knobTestFontResolvesToItsFamily()
              qPrintable(QStringLiteral("test font %1 resolves to %2").arg(font.family(), resolved)));
 }
 
+
+// #226: Qt::AlignCenter centres the advance of a text, which holds the letter spacing after its last character, while
+// boundingRect() and the ink do not: with letter spacing the knob centres its labels without that trailing spacing,
+// taken from the metrics. The ink of each label against the centre of its box, with the spacing of the row and without
+// it, at a size where both fonts get the same dial: the two offsets differ by 1.5 device px at most (the shift of the
+// text rounded to a device pixel, 0.5; the centres of the ink on half pixels, 0.5; the glyphs at other subpixel
+// positions, 0.5). With the trailing spacing in the centring they differ by half of it, 3 logical px here
+void tst_IndustrialKnob::labelInkCentredDespiteTheLetterSpacing_data()
+{
+    QTest::addColumn<int>("type");
+    QTest::addColumn<double>("spacing");
+    QTest::newRow("percentage 300 %") << static_cast<int>(QFont::PercentageSpacing) << 300.0;
+    QTest::newRow("absolute 6 px") << static_cast<int>(QFont::AbsoluteSpacing) << 6.0;
+}
+
+void tst_IndustrialKnob::labelInkCentredDespiteTheLetterSpacing()
+{
+    QFETCH(int, type);
+    QFETCH(double, spacing);
+    // The offset of the ink centre of every label drawn from the centre of its box, in device px, by text
+    const auto offsets = [](IndustrialKnob &knob, int *labelPixelSize) {
+        const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
+        *labelPixelSize = layout.geometry.labelFontPx;
+        const double dpr = knob.devicePixelRatioF();
+        std::vector<QRect> ink(layout.drawn.size());
+        for (const QPoint &p : pixelsOf(knob, [](IndustrialKnob &k, const QColor &c) { k.setTextColor(c); })) {
+            const QPointF centre = QPointF(p.x() + 0.5, p.y() + 0.5) / dpr;
+            size_t nearest = 0;
+            double nearestDistance = std::numeric_limits<double>::infinity();
+            for (size_t j = 0; j < layout.drawn.size(); ++j) {
+                const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(layout.drawn[j])];
+                const double d = distanceToRect(centre, QRectF(box.x, box.y, box.w, box.h));
+                if (d < nearestDistance) {
+                    nearestDistance = d;
+                    nearest = j;
+                }
+            }
+            ink[nearest] |= QRect(p, QSize(1, 1));
+        }
+        std::map<QString, double> out;
+        for (size_t j = 0; j < layout.drawn.size(); ++j) {
+            const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(layout.drawn[j])];
+            if (ink[j].isEmpty()) continue;
+            out[layout.texts[static_cast<size_t>(layout.drawn[j])]] =
+                (ink[j].left() + ink[j].right() + 1) * 0.5 - (box.x + box.w * 0.5) * dpr;
+        }
+        return out;
+    };
+    QFont spaced = knobTestFont();
+    spaced.setLetterSpacing(static_cast<QFont::SpacingType>(type), spacing);
+    QFont plain = knobTestFont();
+    plain.setLetterSpacing(QFont::PercentageSpacing, 100.0);
+    IndustrialKnob withSpacing;
+    withSpacing.setFont(spaced);
+    withSpacing.setValueDisplayVisible(false);
+    withSpacing.resize(400, 450);
+    IndustrialKnob without;
+    without.setFont(plain);
+    without.setValueDisplayVisible(false);
+    without.resize(400, 450);
+    int spacedSize = 0;
+    int plainSize = 0;
+    const std::map<QString, double> spacedOffsets = offsets(withSpacing, &spacedSize);
+    const std::map<QString, double> plainOffsets = offsets(without, &plainSize);
+    QCOMPARE(spacedSize, plainSize);
+    QVERIFY(!spacedOffsets.empty());
+    // The box of each label is at most as wide as the advance without the trailing spacing
+    QFont labelFont = spaced;
+    labelFont.setPixelSize(spacedSize);
+    labelFont.setBold(true);
+    const QFontMetricsF fm(labelFont);
+    const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(withSpacing);
+    for (size_t i = 0; i < layout.texts.size(); ++i) {
+        const QString &text = layout.texts[i];
+        const double end = fm.horizontalAdvance(text) - trailingSpacing(text, labelFont);
+        QVERIFY2(layout.boxes[i].w <= end + 1e-9,
+                 qPrintable(QStringLiteral("label %1: box %2 px wide, the advance without the trailing spacing %3")
+                                .arg(text).arg(layout.boxes[i].w).arg(end)));
+    }
+    for (const auto &[text, offset] : spacedOffsets) {
+        const auto other = plainOffsets.find(text);
+        QVERIFY2(other != plainOffsets.end(), qPrintable(QStringLiteral("label %1 drawn only with the spacing").arg(text)));
+        QVERIFY2(std::abs(offset - other->second) <= 1.5 + 1e-9,
+                 qPrintable(QStringLiteral("label %1: ink centre %2 device px from the box centre with the spacing, %3 "
+                                           "without")
+                                .arg(text).arg(offset, 0, 'f', 2).arg(other->second, 0, 'f', 2)));
+    }
+}
 
 QTEST_MAIN(tst_IndustrialKnob)
 void tst_IndustrialKnob::scaleLabelsKeepMinimumGap_data()
