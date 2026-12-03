@@ -7,6 +7,7 @@
 
 #include "ScaleLabelCases.h"
 #include "ActionTestUtils.h"
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "LabelInkTestUtils.h"
 #include "SkipTestUtils.h"
@@ -145,12 +146,13 @@ std::vector<internal::LayoutRect> drawnInk(const ScaleLabels &labels)
 // #226: where the value display is visible, the pod with its border and the rasterization margin beyond it
 std::optional<internal::LayoutRect> podKeepOutAt(const IndustrialKnob &knob, int width, int height);
 
+namespace reference {
+internal::KnobScaleGeometry fittedGeometry(const IndustrialKnob &knob, int width, int height);
+} // namespace reference
+
 internal::KnobScaleGeometry drawnGeometryOf(const IndustrialKnob &knob, int width, int height)
 {
-    const std::optional<internal::LayoutRect> keepOut = podKeepOutAt(knob, width, height);
-    return internal::knobScaleGeometry(
-        width, height, [&](const internal::KnobScaleGeometry &g) { return drawnInk(scaleLabelsAt(knob, g)); },
-        keepOut ? &*keepOut : nullptr);
+    return reference::fittedGeometry(knob, width, height);
 }
 
 ScaleLabels scaleLabelsOf(const IndustrialKnob &knob)
@@ -541,6 +543,9 @@ const char kNoGlyphsSkip[] = "no glyphs for these texts in this font: drawn as b
 void configureMinimumCase(IndustrialKnob &knob, const MinimumCase &c, const QString &fontName)
 {
     if (fontName == QLatin1String("test font")) knob.setFont(knobTestFont());
+    // #64: the application font at 1.5 and 2 times its size (rule (b))
+    if (fontName == QLatin1String("1.5x font")) knob.setFont(FontTest::scaledFont(1.5));
+    if (fontName == QLatin1String("2x font")) knob.setFont(FontTest::scaledFont(2.0));
     knob.setRange(c.minimum, c.maximum);
     knob.setPrecision(c.precision);
     knob.setUnit(QString::fromLatin1(c.unit));
@@ -558,7 +563,8 @@ void addMinimumRows()
     QTest::addColumn<QString>("fontName");
     QTest::addColumn<QSize>("extra");
     for (int i = 0; i < static_cast<int>(std::size(kMinimumCases)); ++i) {
-        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
+        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font"),
+                                    QStringLiteral("1.5x font"), QStringLiteral("2x font")}) {
             for (const QSize &extra : kMinimumExtras) {
                 const QByteArray name = QStringLiteral("%1, %2, minimum + %3x%4")
                                             .arg(QLatin1String(kMinimumCases[i].name), font)
@@ -634,12 +640,33 @@ double expectedPodWidth(const IndustrialKnob &knob, double width)
     return std::clamp(width * 0.65, 50.0, cap);
 }
 
-// The widest readout at a pixel size fits a pod of that width (22 px high), with the rasterization margin
+// #64: the largest readout font: 11 px times the ratio of the widget font to the application font (rule (b), rounded as
+// internal::scalePixelSize()), never below 7 pt
+int largestReadoutPixelSize(const IndustrialKnob &knob)
+{
+    const double scale = FontTest::scaleOfFont(knob.font());
+    return std::max(std::max(1, static_cast<int>(std::lround(11.0 * scale))),
+                    internal::minimumReadoutPixelSize(knob.logicalDpiY()));
+}
+
+// #64: the height of the pod for a readout at a pixel size. The pod keeps the proportions it has for the largest readout
+// of the application font (11 px, or 7 pt where that is larger), 22 px high: its height grows with the line height of
+// the readout font, rounded up to a whole px, and is never below 22 px
+double expectedPodHeight(const IndustrialKnob &knob, int pixelSize)
+{
+    const int base = std::max(11, internal::minimumReadoutPixelSize(knob.logicalDpiY()));
+    const double ratio = QFontMetricsF(readoutFontOf(knob, pixelSize)).height()
+                         / QFontMetricsF(readoutFontOf(knob, base)).height();
+    return std::max(22.0, std::ceil(22.0 * ratio));
+}
+
+// The widest readout at a pixel size fits a pod of that width and of its height (expectedPodHeight()), with the
+// rasterization margin
 bool readoutFitsAt(const IndustrialKnob &knob, int pixelSize, double podWidth)
 {
     const QSizeF ink = widestReadoutInk(knob, pixelSize);
     return ink.width() + 2.0 * kRasterMargin <= podWidth - kPodPen + 1e-9
-           && ink.height() + 2.0 * kRasterMargin <= 22.0 - kPodPen + 1e-9;
+           && ink.height() + 2.0 * kRasterMargin <= expectedPodHeight(knob, pixelSize) - kPodPen + 1e-9;
 }
 
 // The free space around the pod that no label ink enters (#226): its border, and the rasterization margin beyond it,
@@ -650,12 +677,50 @@ QRectF podKeepOut(const QRectF &pod)
     return pod.adjusted(-out, -out, out, out);
 }
 
+namespace reference {
+internal::KnobScaleGeometry fittedGeometryWith(const IndustrialKnob &knob, int width, int height,
+                                               const std::optional<internal::LayoutRect> &keepOut);
+bool labelsInside(const IndustrialKnob &knob, const internal::KnobScaleGeometry &g, int width, int height,
+                  const std::optional<internal::LayoutRect> &keepOut);
+
+// #226, #64: the readout and the pod at a widget size. The readout font is the largest pixel size from
+// largestReadoutPixelSize() down to 7 pt at which the widest readout fits the pod, as wide as expectedPodWidth() and as
+// high as expectedPodHeight(); where the pod would be higher than 22 px, only if the labels keep out of it at some dial
+// radius (option (a) of the plan of #64), otherwise a smaller size. 7 pt where nothing fits
+struct Pod {
+    int pixelSize{0};
+    QRectF rect;
+};
+QRectF podRectOf(double width, double height, double podWidth, double podHeight)
+{
+    return QRectF((width - podWidth) * 0.5, height - podHeight - 2.0, podWidth, podHeight);
+}
+std::optional<internal::LayoutRect> keepOutOf(const QRectF &pod)
+{
+    const QRectF keepOut = podKeepOut(pod);
+    return internal::LayoutRect{keepOut.x(), keepOut.y(), keepOut.width(), keepOut.height()};
+}
+Pod podAt(const IndustrialKnob &knob, int width, int height)
+{
+    const int smallest = internal::minimumReadoutPixelSize(knob.logicalDpiY());
+    const double podWidth = expectedPodWidth(knob, width);
+    for (int pixelSize = largestReadoutPixelSize(knob); pixelSize > smallest; --pixelSize) {
+        if (!readoutFitsAt(knob, pixelSize, podWidth)) continue;
+        const QRectF pod = podRectOf(width, height, podWidth, expectedPodHeight(knob, pixelSize));
+        if (pod.height() <= 22.0) return {pixelSize, pod};
+        const std::optional<internal::LayoutRect> keepOut = keepOutOf(pod);
+        if (labelsInside(knob, fittedGeometryWith(knob, width, height, keepOut), width, height, keepOut)) {
+            return {pixelSize, pod};
+        }
+    }
+    return {smallest, podRectOf(width, height, podWidth, expectedPodHeight(knob, smallest))};
+}
+} // namespace reference
+
 std::optional<internal::LayoutRect> podKeepOutAt(const IndustrialKnob &knob, int width, int height)
 {
     if (!knob.isValueDisplayVisible()) return std::nullopt;
-    const double podWidth = expectedPodWidth(knob, width);
-    const QRectF keepOut = podKeepOut(QRectF((width - podWidth) * 0.5, height - 24.0, podWidth, 22.0));
-    return internal::LayoutRect{keepOut.x(), keepOut.y(), keepOut.width(), keepOut.height()};
+    return reference::keepOutOf(reference::podAt(knob, width, height).rect);
 }
 
 // Distance from a point to a rectangle (0 inside)
@@ -676,20 +741,45 @@ bool pointerVisibleBeyondTheDisc(double radius);
 
 namespace reference {
 
+// #64: the label font of a dial radius: 0.12 of the radius, at most 11 px, both times the ratio of the widget font to
+// the application font (rule (b); the cap rounded as internal::scalePixelSize()), and never below 7 px
+int labelPixelSize(double radius, double scale)
+{
+    const int cap = std::max(1, static_cast<int>(std::lround(11.0 * scale)));
+    return std::max(7, std::min(static_cast<int>(radius * 0.12 * scale), cap));
+}
+
+internal::KnobScaleGeometry geometryOfRadius(const IndustrialKnob &knob, double centerX, double centerY, double radius)
+{
+    internal::KnobScaleGeometry g = internal::knobGeometryOfRadius(centerX, centerY, radius);
+    g.labelFontPx = labelPixelSize(radius, FontTest::scaleOfFont(knob.font()));
+    return g;
+}
+
+bool labelsInside(const IndustrialKnob &knob, const internal::KnobScaleGeometry &g, int width, int height,
+                  const std::optional<internal::LayoutRect> &keepOut)
+{
+    return internal::knobLabelsInside(drawnInk(scaleLabelsAt(knob, g)), width, height, keepOut ? &*keepOut : nullptr);
+}
+
 internal::KnobScaleGeometry fittedGeometry(const IndustrialKnob &knob, int width, int height)
 {
-    const std::optional<internal::LayoutRect> keepOut = podKeepOutAt(knob, width, height);
-    const auto fits = [&](const internal::KnobScaleGeometry &g) {
-        return internal::knobLabelsInside(drawnInk(scaleLabelsAt(knob, g)), width, height, keepOut ? &*keepOut : nullptr);
-    };
-    const internal::KnobScaleGeometry full = internal::knobScaleGeometry(width, height);
+    return fittedGeometryWith(knob, width, height, podKeepOutAt(knob, width, height));
+}
+
+internal::KnobScaleGeometry fittedGeometryWith(const IndustrialKnob &knob, int width, int height,
+                                               const std::optional<internal::LayoutRect> &keepOut)
+{
+    const auto fits = [&](const internal::KnobScaleGeometry &g) { return labelsInside(knob, g, width, height, keepOut); };
+    const internal::KnobScaleGeometry side = internal::knobScaleGeometry(width, height);
+    const internal::KnobScaleGeometry full = geometryOfRadius(knob, side.centerX, side.centerY, side.radius);
     if (fits(full)) return full;
     const double smallest = full.radius * internal::kKnobMinimumRadiusRatio;
     for (double radius = std::floor(full.radius * 2.0) * 0.5; radius >= smallest; radius -= 0.5) {
-        const internal::KnobScaleGeometry g = internal::knobGeometryOfRadius(full.centerX, full.centerY, radius);
+        const internal::KnobScaleGeometry g = geometryOfRadius(knob, full.centerX, full.centerY, radius);
         if (fits(g)) return g;
     }
-    return internal::knobGeometryOfRadius(full.centerX, full.centerY, smallest);
+    return geometryOfRadius(knob, full.centerX, full.centerY, smallest);
 }
 
 bool keepsTheEnds(const IndustrialKnob &knob, int width, int height, bool lastRequired)
@@ -818,6 +908,64 @@ QString describeRect(const QRectF &r)
         .arg(r.bottom(), 0, 'f', 2);
 }
 
+// #226 (a), (c), rule A: the ink of every label drawn leaves at least one device pixel clear of the pod (its rectangle
+// with the border), of the drawn end of the ticks, of the edge of the widget and of the ink of every other label. The
+// ink: the pixels that differ between two renders that differ only in textColor, each given to the label whose box of
+// the metrics is nearest. An empty string, or what is wrong
+QString labelPixelsClearOf(IndustrialKnob &knob, const internal::IndustrialKnobTestAccess::Layout &layout)
+{
+    const double dpr = knob.devicePixelRatioF();
+    const double clear = 1.0 / dpr; // One device pixel, in logical px
+    const QString where = QStringLiteral("%1x%2: ").arg(knob.width()).arg(knob.height());
+    const QRectF pod = layout.pod.adjusted(-kPodPen * 0.5, -kPodPen * 0.5, kPodPen * 0.5, kPodPen * 0.5);
+    const QPointF centre(layout.geometry.centerX, layout.geometry.centerY);
+    const double tickEnd = layout.geometry.scaleRadius + kTickCap;
+    const QVector<QPoint> pixels = pixelsOf(knob, [](IndustrialKnob &k, const QColor &c) { k.setTextColor(c); });
+    if (pixels.size() <= 20) return QStringLiteral("no label drawn in textColor");
+    if (layout.drawn.empty()) return QStringLiteral("no label drawn");
+
+    // Free space between two rectangles along the axis that separates them (negative: they overlap)
+    const auto gap = [](const QRectF &a, const QRectF &b) {
+        return std::max({b.left() - a.right(), a.left() - b.right(), b.top() - a.bottom(), a.top() - b.bottom()});
+    };
+    std::vector<QRectF> ink(layout.drawn.size());
+    for (const QPoint &p : pixels) {
+        const QRectF square(p.x() / dpr, p.y() / dpr, 1.0 / dpr, 1.0 / dpr);
+        size_t nearest = 0;
+        double nearestDistance = std::numeric_limits<double>::infinity();
+        for (size_t j = 0; j < layout.drawn.size(); ++j) {
+            const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(layout.drawn[j])];
+            const double d = distanceToRect(square.center(), QRectF(box.x, box.y, box.w, box.h));
+            if (d < nearestDistance) {
+                nearestDistance = d;
+                nearest = j;
+            }
+        }
+        ink[nearest] = ink[nearest].isNull() ? square : ink[nearest].united(square);
+        const QString pixel = QStringLiteral("label \"%1\", pixel %2: ")
+                                  .arg(layout.texts[static_cast<size_t>(layout.drawn[nearest])], describeRect(square));
+        if (layout.podVisible) {
+            if (!(gap(square, pod) >= clear - 1e-9)) return where + pixel + QStringLiteral("%1 px from the pod %2")
+                                            .arg(gap(square, pod), 0, 'f', 2).arg(describeRect(pod));
+        }
+        // The nearest point of the pixel to the centre of the dial
+        if (!(distanceToRect(centre, square) >= tickEnd + clear - 1e-9)) return where + pixel + QStringLiteral("%1 px from the centre, the ticks end at %2")
+                                        .arg(distanceToRect(centre, square), 0, 'f', 2).arg(tickEnd, 0, 'f', 2);
+        if (!(square.left() >= clear - 1e-9 && square.top() >= clear - 1e-9
+                     && square.right() <= knob.width() - clear + 1e-9 && square.bottom() <= knob.height() - clear + 1e-9)) return where + pixel + QStringLiteral("less than one device pixel from the edge");
+    }
+    for (size_t j = 0; j < ink.size(); ++j) {
+        for (size_t k = j + 1; k < ink.size(); ++k) {
+            if (ink[j].isNull() || ink[k].isNull()) continue;
+            if (!(gap(ink[j], ink[k]) >= clear - 1e-9)) return where + QStringLiteral("labels \"%1\" (ink %2) and \"%3\" (ink %4) %5 px apart")
+                                            .arg(layout.texts[static_cast<size_t>(layout.drawn[j])], describeRect(ink[j]),
+                                                 layout.texts[static_cast<size_t>(layout.drawn[k])], describeRect(ink[k]))
+                                            .arg(gap(ink[j], ink[k]), 0, 'f', 2);
+        }
+    }
+    return QString();
+}
+
 } // namespace
 
 class tst_IndustrialKnob : public QObject
@@ -828,7 +976,17 @@ private Q_SLOTS:
     void repaintDoesNotMeasureTheLabelsAgain();
     void scaleLabelsFollowThePrecision_data();
     void scaleLabelsFollowThePrecision();
-    void textSizeIgnoresWidgetFontSize();
+    void textSizeFollowsTheWidgetFont();
+    void minimumGrowsWithTheFont();
+    void podGrowsWithTheReadout();
+    void labelsClearWhereWideAndLow_data();
+    void labelsClearWhereWideAndLow();
+    void logicalDpiChangeRedrawsTheStaticScale_data();
+    void logicalDpiChangeRedrawsTheStaticScale();
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void fontChangeRefreshesCache();
     void labelsFollowWidgetFont();
     void defaultValues();
@@ -1142,25 +1300,216 @@ void tst_IndustrialKnob::fontChangeRefreshesCache()
     QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 pixels differ from a widget created with the new font").arg(stale)));
 }
 
-// #51: this widget follows rule (a): its texts take family and style from the widget font, their
-// size from the widget geometry, until its layout makes room for larger text. A widget font twice
-// as large leaves the tallest glyph drawn in textColor unchanged
-void tst_IndustrialKnob::textSizeIgnoresWidgetFontSize()
+// #64: rule (b) of #51. The label and readout fonts, read through the test hook, of the default knob at 220 x 240 with
+// the application font at 1, 1.5 and 2 times its size: they grow with the font, and with the 2x font they are at least
+// 1.5 times as large
+void tst_IndustrialKnob::textSizeFollowsTheWidgetFont()
 {
-    auto make = [](const QFont *font) {
-        auto g = std::make_unique<IndustrialKnob>();
-        if (font) g->setFont(*font);
-        g->setValueDisplayVisible(false);
-        g->resize(220, 240);
-        return g;
+    struct Sizes {
+        int label;
+        int readout;
     };
-    auto standard = make(nullptr);
-    const QFont doubled = FontTest::doubledFont();
-    auto large = make(&doubled);
-    const int base = FontTest::textGlyphHeight(*standard);
-    const int grown = FontTest::textGlyphHeight(*large);
-    QVERIFY2(base > 0, "no text drawn in textColor");
-    QVERIFY2(grown == base, qPrintable(QStringLiteral("tallest glyph %1 px with the default font, %2 px with a font twice as large").arg(base).arg(grown)));
+    const auto sizesWith = [](double factor) {
+        IndustrialKnob knob;
+        if (factor != 1.0) knob.setFont(FontTest::scaledFont(factor));
+        knob.resize(220, 240);
+        const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
+        return Sizes{layout.geometry.labelFontPx, layout.readoutPixelSize};
+    };
+    const Sizes one = sizesWith(1.0);
+    const Sizes oneHalf = sizesWith(1.5);
+    const Sizes two = sizesWith(2.0);
+    const QString sizes = QStringLiteral("labels %1 / %2 / %3 px, readout %4 / %5 / %6 px with the font at 1x / 1.5x / 2x")
+                              .arg(one.label).arg(oneHalf.label).arg(two.label)
+                              .arg(one.readout).arg(oneHalf.readout).arg(two.readout);
+    QVERIFY2(one.label > 0 && one.readout > 0, qPrintable(sizes));
+    QVERIFY2(oneHalf.label > one.label && two.label >= oneHalf.label, qPrintable(sizes));
+    QVERIFY2(oneHalf.readout > one.readout && two.readout >= oneHalf.readout, qPrintable(sizes));
+    QVERIFY2(two.label >= 1.5 * one.label && two.readout >= 1.5 * one.readout, qPrintable(sizes));
+}
+
+// #64: minimumSizeHint() grows with the widget font: never smaller with a larger font, and larger with the 2x font for
+// the default knob (0-100 %), whose readout at the minimum is above 7 pt and needs the room. The other configurations
+// are only checked not to shrink: at their minimum the labels and the readout are at their 7 pt (7 px) floors, which
+// are not scaled with the font (decision 3 of the plan of #64), so the minimum may stay where it is (0-8000 RPM does).
+// The default knob must grow only where the font has the glyphs of its readout (glyphsInFont(), as in the other tests
+// of the knob): drawn as boxes, "100 %" at the minimum fits the pod, 57 px wide, only at 10 px whatever the font, so the
+// pod stays 22 px high and nothing at the minimum needs more room; there the minimum is only checked not to shrink
+void tst_IndustrialKnob::minimumGrowsWithTheFont()
+{
+    for (const MinimumCase &c : kTableCases) {
+        QSize hints[3];
+        const char *const fonts[] = {"application font", "1.5x font", "2x font"};
+        for (int i = 0; i < 3; ++i) {
+            IndustrialKnob knob;
+            configureMinimumCase(knob, c, QLatin1String(fonts[i]));
+            hints[i] = knob.minimumSizeHint();
+        }
+        const QString where = QStringLiteral("%1: minimum %2 / %3 / %4 px wide with the font at 1x / 1.5x / 2x")
+                                  .arg(QLatin1String(c.name)).arg(hints[0].width()).arg(hints[1].width()).arg(hints[2].width());
+        QVERIFY2(hints[1].width() >= hints[0].width() && hints[2].width() >= hints[1].width(), qPrintable(where));
+        IndustrialKnob reference;
+        configureMinimumCase(reference, c, QStringLiteral("application font"));
+        const bool mustGrow = c.name == kTableCases[0].name
+                              && glyphsInFont(reference.font(), widestReadoutCandidates(reference));
+        QVERIFY2(!mustGrow || hints[2].width() > hints[0].width(), qPrintable(where));
+    }
+}
+
+// #64: the pod grows with the readout. With the application font it is 22 px high, as before; with a larger widget
+// font the readout grows and the pod grows with it, never lower than the line of the readout font
+void tst_IndustrialKnob::podGrowsWithTheReadout()
+{
+    double heights[3] = {};
+    int readouts[3] = {};
+    const double factors[] = {1.0, 1.5, 2.0};
+    for (int i = 0; i < 3; ++i) {
+        IndustrialKnob knob;
+        if (factors[i] != 1.0) knob.setFont(FontTest::scaledFont(factors[i]));
+        knob.resize(220, 240);
+        const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
+        heights[i] = layout.pod.height();
+        readouts[i] = layout.readoutPixelSize;
+        const double line = QFontMetricsF(readoutFontOf(knob, layout.readoutPixelSize)).height();
+        QVERIFY2(line <= layout.pod.height() - kPodPen,
+                 qPrintable(QStringLiteral("font at %1x: readout line %2 px in a pod %3 px high")
+                                .arg(factors[i]).arg(line).arg(layout.pod.height())));
+    }
+    const QString where = QStringLiteral("pod %1 / %2 / %3 px high, readout %4 / %5 / %6 px with the font at 1x / 1.5x / 2x")
+                              .arg(heights[0]).arg(heights[1]).arg(heights[2])
+                              .arg(readouts[0]).arg(readouts[1]).arg(readouts[2]);
+    QVERIFY2(heights[0] == 22.0, qPrintable(where));
+    QVERIFY2(heights[1] >= heights[0] && heights[2] >= heights[1], qPrintable(where));
+    QVERIFY2(readouts[2] > readouts[0] && heights[2] > heights[0], qPrintable(where));
+}
+
+void tst_IndustrialKnob::labelsClearWhereWideAndLow_data()
+{
+    QTest::addColumn<int>("caseIndex");
+    QTest::addColumn<QString>("fontName");
+    for (int i : {0, 1}) { // 0-100 %, 0-8000 RPM
+        for (const char *font : {"application font", "1.5x font", "2x font"}) {
+            QTest::addRow("%s, %s", kMinimumCases[i].name, font) << i << QString::fromLatin1(font);
+        }
+    }
+}
+
+// #44, #64: from minimumSizeHint() up nothing overlaps, also where the widget is wider than the proportions of the
+// minimum: at the height of the minimum, every width from the minimum to sizeHint(), and at two heights in between,
+// every third width. A wider pod holds a larger readout, and the pod grows with it (#64), so this is where the pod could
+// reach labels that the minimum keeps clear. On the layout through the test hook (the ink of every label drawn out of the
+// pod with its border and margin, and inside the widget) and on the pixels (rule A, labelPixelsClearOf())
+void tst_IndustrialKnob::labelsClearWhereWideAndLow()
+{
+    QFETCH(int, caseIndex);
+    QFETCH(QString, fontName);
+    IndustrialKnob knob;
+    configureMinimumCase(knob, kMinimumCases[caseIndex], fontName);
+    const QSize hint = knob.minimumSizeHint();
+    const QSize preferred = knob.sizeHint();
+    std::vector<QSize> sizes;
+    for (int width = hint.width(); width <= preferred.width(); ++width) sizes.emplace_back(width, hint.height());
+    for (int third : {1, 2}) {
+        const int height = hint.height() + (preferred.height() - hint.height()) * third / 3;
+        if (height == hint.height()) continue;
+        for (int width = hint.width(); width <= preferred.width(); width += 3) sizes.emplace_back(width, height);
+    }
+    QVERIFY(sizes.size() > 10);
+    for (const QSize &size : sizes) {
+        knob.resize(size);
+        const internal::IndustrialKnobTestAccess::Layout layout = internal::IndustrialKnobTestAccess::layout(knob);
+        const QString where = QStringLiteral("%1x%2 (minimum %3x%4): ").arg(size.width()).arg(size.height())
+                                  .arg(hint.width()).arg(hint.height());
+        const QRectF keepOut = podKeepOut(layout.pod);
+        for (int i : layout.drawn) {
+            const internal::LayoutRect &ink = layout.ink[static_cast<size_t>(i)];
+            const QRectF r(ink.x, ink.y, ink.w, ink.h);
+            QVERIFY2(!r.intersects(keepOut) && internal::knobLabelInside(ink, size.width(), size.height()),
+                     qPrintable(where + QStringLiteral("label \"%1\" ink %2, pod with border and margin %3")
+                                            .arg(layout.texts[static_cast<size_t>(i)], describeRect(r), describeRect(keepOut))));
+        }
+        const QString error = labelPixelsClearOf(knob, layout);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+    }
+}
+
+void tst_IndustrialKnob::logicalDpiChangeRedrawsTheStaticScale_data()
+{
+    FontDpi::addScreens();
+}
+
+// #64: the static scale (the pixmap of the ticks, the labels and the pod) depends on the logical DPI: the pod is as wide
+// as the widest readout at 7 pt, which is more pixels at a higher DPI (#226), and the label and readout fonts follow the
+// font scale, measured at that DPI (#227). A knob drawn at 96 DPI and then moved to a screen of another logical DPI, at
+// the same size and device pixel ratio, draws itself as one created there. The application font and a readout wider
+// than the 110 px of the pod at 7 pt, where the pod width depends on the DPI
+void tst_IndustrialKnob::logicalDpiChangeRedrawsTheStaticScale()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    const FontDpi::Case<IndustrialKnob> c{"-1000-1000 kilopascal, 2 decimals", QSize(400, 450), [](IndustrialKnob &k) {
+                                              k.setRange(-1000.0, 1000.0);
+                                              k.setPrecision(2);
+                                              k.setUnit(QStringLiteral("kilopascal"));
+                                          }};
+    std::vector<std::unique_ptr<QWidget>> windows;
+    auto *moved = FontDpi::makeWidget(windows, c, dpr, 96, nullptr);
+    QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+    (void)moved->minimumSizeHint();
+    (void)FontTest::render(*moved);
+    moved->fakeDpi = dpi;
+    QCOMPARE(moved->logicalDpiY(), dpi);
+    moved->repaint();
+    auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, nullptr);
+    FontDpi::compareWidgets(*fresh, *moved, QStringLiteral("%1, drawn at 96 DPI, then at %2").arg(QLatin1String(c.name)).arg(dpi));
+}
+
+// #227, #64: the knob sizes its texts by the ratio of its font to the application font at its own logical DPI
+static std::vector<FontDpi::Case<IndustrialKnob>> fontDpiCases()
+{
+    return {
+        {"default", QSize(220, 240), [](IndustrialKnob &k) { k.setValue(35.0); }},
+        {"0-8000 RPM", QSize(160, 180),
+         [](IndustrialKnob &k) {
+             k.setRange(0.0, 8000.0);
+             k.setUnit(QStringLiteral("RPM"));
+             k.setValue(2400.0);
+         }},
+    };
+}
+
+void tst_IndustrialKnob::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+void tst_IndustrialKnob::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_IndustrialKnob::widgetFontAcrossADpiChange_data()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<double>("factor"); // 0: FontTest::otherFont(), else the application font that many times larger
+    for (const double factor : {0.0, 2.0}) {
+        const char *font = factor == 0.0 ? "other font" : "2x font";
+        QTest::addRow("DPI 120, %s", font) << 1.0 << 120 << factor;
+        QTest::addRow("DPI 144, %s", font) << 1.0 << 144 << factor;
+        QTest::addRow("DPR 1.5, DPI 144, %s", font) << 1.5 << 144 << factor;
+    }
+}
+
+void tst_IndustrialKnob::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(double, factor);
+    const QFont font = factor == 0.0 ? FontTest::otherFont(QApplication::font()) : FontTest::scaledFont(factor);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi, &font);
 }
 
 void tst_IndustrialKnob::scaleLabelsStayInsideTheWidget_data()
@@ -2581,63 +2930,14 @@ void tst_IndustrialKnob::labelPixelsKeepADevicePixelClear()
         && !glyphsInFont(knob.font(), QStringList(layout.texts.begin(), layout.texts.end()))) {
         QIW_SKIP(kNoGlyphsSkip);
     }
-    const double dpr = knob.devicePixelRatioF();
-    const double clear = 1.0 / dpr; // One device pixel, in logical px
-    const QString where = QStringLiteral("%1x%2: ").arg(knob.width()).arg(knob.height());
-    const QRectF pod = layout.pod.adjusted(-kPodPen * 0.5, -kPodPen * 0.5, kPodPen * 0.5, kPodPen * 0.5);
-    const QPointF centre(layout.geometry.centerX, layout.geometry.centerY);
-    const double tickEnd = layout.geometry.scaleRadius + kTickCap;
-    const QVector<QPoint> pixels = pixelsOf(knob, [](IndustrialKnob &k, const QColor &c) { k.setTextColor(c); });
-    QVERIFY2(pixels.size() > 20, "no label drawn in textColor");
-    QVERIFY(!layout.drawn.empty());
-
-    // Free space between two rectangles along the axis that separates them (negative: they overlap)
-    const auto gap = [](const QRectF &a, const QRectF &b) {
-        return std::max({b.left() - a.right(), a.left() - b.right(), b.top() - a.bottom(), a.top() - b.bottom()});
-    };
-    std::vector<QRectF> ink(layout.drawn.size());
-    for (const QPoint &p : pixels) {
-        const QRectF square(p.x() / dpr, p.y() / dpr, 1.0 / dpr, 1.0 / dpr);
-        size_t nearest = 0;
-        double nearestDistance = std::numeric_limits<double>::infinity();
-        for (size_t j = 0; j < layout.drawn.size(); ++j) {
-            const internal::LayoutRect &box = layout.boxes[static_cast<size_t>(layout.drawn[j])];
-            const double d = distanceToRect(square.center(), QRectF(box.x, box.y, box.w, box.h));
-            if (d < nearestDistance) {
-                nearestDistance = d;
-                nearest = j;
-            }
-        }
-        ink[nearest] = ink[nearest].isNull() ? square : ink[nearest].united(square);
-        const QString pixel = QStringLiteral("label \"%1\", pixel %2: ")
-                                  .arg(layout.texts[static_cast<size_t>(layout.drawn[nearest])], describeRect(square));
-        if (layout.podVisible) {
-            QVERIFY2(gap(square, pod) >= clear - 1e-9,
-                     qPrintable(where + pixel + QStringLiteral("%1 px from the pod %2")
-                                            .arg(gap(square, pod), 0, 'f', 2).arg(describeRect(pod))));
-        }
-        // The nearest point of the pixel to the centre of the dial
-        QVERIFY2(distanceToRect(centre, square) >= tickEnd + clear - 1e-9,
-                 qPrintable(where + pixel + QStringLiteral("%1 px from the centre, the ticks end at %2")
-                                        .arg(distanceToRect(centre, square), 0, 'f', 2).arg(tickEnd, 0, 'f', 2)));
-        QVERIFY2(square.left() >= clear - 1e-9 && square.top() >= clear - 1e-9
-                     && square.right() <= knob.width() - clear + 1e-9 && square.bottom() <= knob.height() - clear + 1e-9,
-                 qPrintable(where + pixel + QStringLiteral("less than one device pixel from the edge")));
-    }
-    for (size_t j = 0; j < ink.size(); ++j) {
-        for (size_t k = j + 1; k < ink.size(); ++k) {
-            if (ink[j].isNull() || ink[k].isNull()) continue;
-            QVERIFY2(gap(ink[j], ink[k]) >= clear - 1e-9,
-                     qPrintable(where + QStringLiteral("labels \"%1\" (ink %2) and \"%3\" (ink %4) %5 px apart")
-                                            .arg(layout.texts[static_cast<size_t>(layout.drawn[j])], describeRect(ink[j]),
-                                                 layout.texts[static_cast<size_t>(layout.drawn[k])], describeRect(ink[k]))
-                                            .arg(gap(ink[j], ink[k]), 0, 'f', 2)));
-        }
-    }
+    const QString pixelError = labelPixelsClearOf(knob, layout);
+    QVERIFY2(pixelError.isEmpty(), qPrintable(pixelError));
 }
 
 // #226 (b): from minimumSizeHint() up the readout font is the largest pixel size from 11 px down to 7 pt at which the
-// widest readout fits the pod with the rasterization margin, and the pod has the approved width
+// widest readout fits the pod with the rasterization margin, and the pod has the approved width. #64: 11 px times the
+// ratio of the widget font to the application font, and the pod as high as expectedPodHeight(), higher than 22 px only
+// where the labels keep out of it (reference::podAt())
 void tst_IndustrialKnob::readoutFitsThePodOnTheLayout_data() { addMinimumRows(); }
 
 void tst_IndustrialKnob::readoutFitsThePodOnTheLayout()
@@ -2654,7 +2954,7 @@ void tst_IndustrialKnob::readoutFitsThePodOnTheLayout()
              qPrintable(where + QStringLiteral("pod %1 px wide, expected %2")
                                     .arg(layout.pod.width()).arg(expectedPodWidth(knob, knob.width()))));
     const int pixelSize7pt = internal::minimumReadoutPixelSize(knob.logicalDpiY());
-    const int largest = std::max(11, pixelSize7pt);
+    const int largest = largestReadoutPixelSize(knob); // #64: 11 px times the font ratio
     const int size = layout.readoutPixelSize;
     QVERIFY2(size >= pixelSize7pt && size <= largest,
              qPrintable(where + QStringLiteral("readout at %1 px, outside %2-%3 px").arg(size).arg(pixelSize7pt).arg(largest)));
@@ -2663,8 +2963,14 @@ void tst_IndustrialKnob::readoutFitsThePodOnTheLayout()
                                                "the margin")
                                     .arg(size).arg(widestReadoutInk(knob, size).width()).arg(widestReadoutInk(knob, size).height())
                                     .arg(layout.pod.width()).arg(layout.pod.height())));
-    QVERIFY2(size == largest || !readoutFitsAt(knob, size + 1, layout.pod.width()),
-             qPrintable(where + QStringLiteral("readout at %1 px, but %2 px fits").arg(size).arg(size + 1)));
+    // #64: the size of the reference, which goes down where a pod higher than 22 px would cover the labels
+    const int expected = reference::podAt(knob, knob.width(), knob.height()).pixelSize;
+    QVERIFY2(size == expected,
+             qPrintable(where + QStringLiteral("readout at %1 px, expected %2 px (largest %3 px)").arg(size).arg(expected).arg(largest)));
+    // #64: the pod as high as the readout needs
+    QVERIFY2(layout.pod.height() == expectedPodHeight(knob, size),
+             qPrintable(where + QStringLiteral("pod %1 px high for a readout at %2 px, expected %3")
+                                    .arg(layout.pod.height()).arg(size).arg(expectedPodHeight(knob, size))));
 }
 
 // #226 (b): from minimumSizeHint() up the readout, at both ends of the range, is drawn inside the pod border and
@@ -2946,7 +3252,8 @@ void tst_IndustrialKnob::repaintDoesNotMeasureTheReadoutAgain()
 void tst_IndustrialKnob::searchEqualsTheReference()
 {
     for (const MinimumCase &c : kTableCases) {
-        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font")}) {
+        for (const QString &font : {QStringLiteral("application font"), QStringLiteral("test font"),
+                                    QStringLiteral("1.5x font"), QStringLiteral("2x font")}) {
             IndustrialKnob knob;
             configureMinimumCase(knob, c, font);
             const QString name = QStringLiteral("%1, %2").arg(QLatin1String(c.name), font);

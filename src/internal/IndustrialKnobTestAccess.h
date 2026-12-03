@@ -9,6 +9,8 @@
 #include <QtIndustrialWidgets/IndustrialKnob.h>
 #include "IndustrialKnob_p.h"
 
+#include <QtWidgets/QApplication>
+
 #include <functional>
 #include <vector>
 #include <utility>
@@ -81,7 +83,8 @@ public:
         IndustrialKnobPrivate &d = *knob.d_ptr;
         // The layout of the last paint; a paint first where it is not that of the current size
         if (!d.m_scaleValid || d.m_scaleSize != knob.size() || d.m_scaleDpr != knob.devicePixelRatioF()
-            || d.m_scaleDpi != knob.logicalDpiY()) {
+            || d.m_scaleDpi != knob.logicalDpiY()
+            || d.m_scaleFontScale != fontScale(knob.font(), QApplication::font(), &knob)) {
             knob.grab();
         }
         const IndustrialKnobPrivate::ScaleLayout &s = d.m_scale;

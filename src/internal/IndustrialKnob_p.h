@@ -67,6 +67,8 @@ public:
 
     QPixmap m_cachePixmap;
     bool m_cacheDirty{true};
+    int m_cacheDpi{0}; // #64: the logical DPI the cache was drawn at (the pod is as wide as the readout at 7 pt)
+    double m_cacheFontScale{0.0}; // #64: the font scale the cache was drawn at
 
     double m_pageStep{0.0};      // pageStep() once set; until then 5 x m_step (#182)
     bool m_pageStepSet{false};
@@ -95,6 +97,7 @@ public:
     int m_minimumWidth{0};   // minimumSizeHint().width(), computed when asked for; 0: to compute
     double m_minimumWidthDpr{0.0};
     int m_minimumWidthDpi{0}; // #226: the readout floor of 7 pt depends on the logical DPI
+    double m_minimumWidthFontScale{0.0}; // #64: the text sizes follow the widget font
     // #170: ink of each label text at each font size, measured on a raster. Kept across resizes and changes of the
     // scale and never measured by a repaint of the same scale: dropped when the font or the DPR changes
     // #226: with the ink, the shift of the label text to the right that keeps the letter spacing after its last
@@ -127,22 +130,31 @@ public:
     QSize m_scaleSize;   // Size m_scale was computed for
     double m_scaleDpr{0.0};
     int m_scaleDpi{0};
+    double m_scaleFontScale{0.0}; // #64
     bool m_scaleValid{false};
 
     static constexpr int kMinimumWidth = 80; // minimumSizeHint() never goes below 80 x 90
-    // The value pod (#159, #226): kPodHeight high, kPodBottomGap above the bottom edge, with a kPodPen border
+    // The value pod (#159, #226): kPodBottomGap above the bottom edge, with a kPodPen border. kPodHeight high for the
+    // largest readout of the application font; higher for a larger one (#64, podHeightFor())
     static constexpr double kPodHeight = 22.0;
     static constexpr double kPodBottomGap = 2.0;
     static constexpr double kPodPen = 1.0;
-    static constexpr int kReadoutPixelSize = 11; // The readout font, down to 7 pt where the pod is too narrow (#226)
+    // The readout font, times the font scale (#64), down to 7 pt where the pod is too narrow (#226)
+    static constexpr int kReadoutPixelSize = 11;
     static constexpr int kPreferredWidth = 160;  // sizeHint(): 160 x 180, or minimumSizeHint() where larger (#226)
     static constexpr int kSearchLimit = 4096;    // #226: the search of the minimum goes no further
-    // #226: 0.65 of the width, at least 50 px, at most \a cap (podCap())
-    static QRectF podRect(double width, double height, double cap)
+    // #226: 0.65 of the width, at least 50 px, at most \a cap (podCap()); #64: \a podHeight high (podHeightFor())
+    static QRectF podRect(double width, double height, double cap, double podHeight)
     {
         const double podWidth = std::clamp(width * 0.65, 50.0, cap);
-        return QRectF((width - podWidth) * 0.5, height - kPodHeight - kPodBottomGap, podWidth, kPodHeight);
+        return QRectF((width - podWidth) * 0.5, height - podHeight - kPodBottomGap, podWidth, podHeight);
     }
+    // #64: the height of the pod for a readout at a pixel size. The pod keeps the proportions it has for the largest
+    // readout of the application font (kReadoutPixelSize, or 7 pt where that is larger), kPodHeight high: its height
+    // grows with the line height of the readout font, rounded up to a whole px, never below kPodHeight
+    static double podHeightFor(const QFont &widgetFont, int pixelSize, int dpi);
+    // #64: the largest readout pixel size: kReadoutPixelSize times the font scale, never below 7 pt
+    static int largestReadoutPixelSize(double fontScale, int dpi);
     // #226: the readout font at a pixel size, as paintEvent() draws it
     static QFont readoutFont(const QFont &widgetFont, int pixelSize);
     // #226: the texts the widest readout is chosen from: the ends of the range with the unit, or "POS N"
@@ -151,12 +163,15 @@ public:
     QSizeF widestReadoutInk(const QFont &widgetFont, int pixelSize) const;
     // #226: the widest pod: 110 px, or the widest readout at 7 pt with the rasterization margin and the border
     static double podCap(const QSizeF &ink7pt);
-    // #226: ink of that size, with the rasterization margin on each side, inside the border of a pod that wide
-    static bool readoutFitsPod(const QSizeF &ink, double podWidth);
+    // #226: ink of that size, with the rasterization margin on each side, inside the border of a pod that wide and high
+    static bool readoutFitsPod(const QSizeF &ink, double podWidth, double podHeight);
     // #226: the space around the pod that no label ink enters: its border and the rasterization margin beyond it
     static internal::LayoutRect podKeepOut(const QRectF &pod);
     // #226: the pod and the readout size at a widget size
-    void podAndReadoutAt(ScaleLayout &layout, const QSize &size, const QFont &widgetFont, int dpi) const;
+    // #64: a pod higher than kPodHeight only where the labels keep out of it at some dial radius (option (a) of the plan
+    // of #64); otherwise the readout goes down until they do, or until the pod is kPodHeight high
+    void podAndReadoutAt(ScaleLayout &layout, const QSize &size, const QFont &widgetFont, double dpr, int dpi,
+                         double fontScale) const;
     // #226: horizontal centre of the ink of the readout text from its origin, measured on a raster once per text,
     // font and DPR (never by a repaint of a text measured before)
     double readoutInkCentre(const QString &text, const QFont &font, double dpr) const;
@@ -246,17 +261,34 @@ public:
     // The geometry the labels of this configuration need at a size; with \a pod (the value display visible, #226)
     // they also keep out of the pod
     internal::KnobScaleGeometry fittedGeometry(const QSize &size, const QFont &widgetFont, double dpr,
-                                               const QRectF *pod, MinimumMetrics *metrics = nullptr) const;
-    const ScaleLayout &scaleFor(const QSize &size, const QFont &widgetFont, double dpr, int dpi);
-    // #226: what the search of the minimum keeps for the readout: the widest ink at 7 pt and the widest pod
+                                               const QRectF *pod, double fontScale,
+                                               MinimumMetrics *metrics = nullptr) const;
+    const ScaleLayout &scaleFor(const QSize &size, const QFont &widgetFont, double dpr, int dpi, double fontScale);
+    // #226: what the search of the minimum keeps for the readout: the widest ink at 7 pt and the widest pod. #64: the
+    // font scale, and for each readout size above 7 pt, from the largest down, its widest ink and the pod height
     struct MinimumReadout {
         QSizeF ink7pt;
         double podCap{110.0};
+        double podHeight7pt{kPodHeight};
+        double fontScale{1.0};
+        struct Size {
+            int pixelSize{0};
+            QSizeF ink;
+            double podHeight{kPodHeight};
+        };
+        std::vector<Size> sizes;
     };
+    // #64: the labels drawn keep out of \a pod, and inside the widget, at some dial radius (the condition of the radius
+    // search, without recording the search in \a metrics)
+    bool labelsClearOfPod(const QSize &size, const QFont &widgetFont, double dpr, const QRectF &pod, double fontScale,
+                          MinimumMetrics *metrics) const;
+    // #64: the pod at a widget size in the search of the minimum, as podAndReadoutAt() chooses it
+    QRectF podAtSize(const QSize &size, const QFont &widgetFont, double dpr, const MinimumReadout &readout,
+                     MinimumMetrics *metrics) const;
     bool widthKeepsScaleEnds(int width, bool lastLabelRequired, const QFont &widgetFont, double dpr,
                              const MinimumReadout &readout, MinimumMetrics *metrics) const;
     bool readoutFitsAtWidth(int width, const MinimumReadout &readout) const;
-    int computeMinimumWidth(const QFont &widgetFont, double dpr, int dpi) const;
+    int computeMinimumWidth(const QFont &widgetFont, double dpr, int dpi, double fontScale) const;
 
     // IndustrialKnobTestAccess (#184): the reference that measures every label each time, as before the table, and
     // the real measures of the table and the label texts formatted in the last computation of minimumSizeHint()
@@ -268,7 +300,8 @@ public:
     mutable quint64 m_labelFormats{0}; // Labels formatted by labelTexts() so far
     mutable quint64 m_lastMinimumLabelFormats{0};
     // Clockwise from the start of the scale, in [0, 360), around the dial as it is drawn
-    double scaleAngleAt(const QPointF &pos, const QSize &size, const QFont &widgetFont, double dpr, int dpi);
+    double scaleAngleAt(const QPointF &pos, const QSize &size, const QFont &widgetFont, double dpr, int dpi,
+                        double fontScale);
 
     // #241: a drag or a held key is running
     [[nodiscard]] bool operatorActive() const { return m_isDragging || m_keyAction; }
