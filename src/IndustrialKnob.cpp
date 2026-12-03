@@ -24,6 +24,7 @@
 #include <QtGui/QKeyEvent>
 #include <QtGui/QFontMetricsF>
 #include <QtCore/QtMath>
+#include <QtWidgets/QApplication>
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -129,6 +130,12 @@ const internal::TextInkBox &IndustrialKnobPrivate::minimumLabelInk(MinimumMetric
 }
 
 namespace {
+
+// #64: rule (b) of #51: the ratio of the widget font to the application font, at the logical DPI of the widget (#227)
+double fontScaleOf(const QWidget &widget)
+{
+    return internal::fontScale(widget.font(), QApplication::font(), &widget);
+}
 
 internal::LayoutRect inkOfBox(const internal::LayoutRect &box, const internal::TextInkBox &ink)
 {
@@ -323,7 +330,8 @@ std::vector<internal::LayoutRect> IndustrialKnobPrivate::drawnInk(const ScaleLay
 }
 
 internal::KnobScaleGeometry IndustrialKnobPrivate::fittedGeometry(const QSize &size, const QFont &widgetFont, double dpr,
-                                                                  const QRectF *pod, MinimumMetrics *metrics) const
+                                                                  const QRectF *pod, double fontScale,
+                                                                  MinimumMetrics *metrics) const
 {
     const internal::LayoutRect keepOut = pod ? podKeepOut(*pod) : internal::LayoutRect();
     if (metrics) {
@@ -331,14 +339,14 @@ internal::KnobScaleGeometry IndustrialKnobPrivate::fittedGeometry(const QSize &s
             internal::knobScaleGeometryWhere(size.width(), size.height(), [&](const internal::KnobScaleGeometry &g) {
                 return minimumLabelsInside(g, size.width(), size.height(), pod ? &keepOut : nullptr, widgetFont, dpr,
                                            *metrics);
-            });
+            }, fontScale);
         metrics->fitted.push_back({size.width(), size.height(), geometry.radius});
         return geometry;
     }
     return internal::knobScaleGeometry(
         size.width(), size.height(),
         [&](const internal::KnobScaleGeometry &g) { return drawnInk(labelsAt(g, widgetFont, dpr, metrics)); },
-        pod ? &keepOut : nullptr);
+        pod ? &keepOut : nullptr, fontScale);
 }
 
 QFont IndustrialKnobPrivate::readoutFont(const QFont &widgetFont, int pixelSize)
@@ -378,10 +386,56 @@ double IndustrialKnobPrivate::podCap(const QSizeF &ink7pt)
     return std::max(110.0, ink7pt.width() + 2.0 * internal::kRasterMargin + kPodPen);
 }
 
-bool IndustrialKnobPrivate::readoutFitsPod(const QSizeF &ink, double podWidth)
+bool IndustrialKnobPrivate::readoutFitsPod(const QSizeF &ink, double podWidth, double podHeight)
 {
     return ink.width() + 2.0 * internal::kRasterMargin <= podWidth - kPodPen
-           && ink.height() + 2.0 * internal::kRasterMargin <= kPodHeight - kPodPen;
+           && ink.height() + 2.0 * internal::kRasterMargin <= podHeight - kPodPen;
+}
+
+int IndustrialKnobPrivate::largestReadoutPixelSize(double fontScale, int dpi)
+{
+    return std::max(internal::scalePixelSize(kReadoutPixelSize, fontScale), internal::minimumReadoutPixelSize(dpi));
+}
+
+double IndustrialKnobPrivate::podHeightFor(const QFont &widgetFont, int pixelSize, int dpi)
+{
+    const int base = std::max(kReadoutPixelSize, internal::minimumReadoutPixelSize(dpi));
+    if (pixelSize <= base) return kPodHeight;
+    const double ratio = QFontMetricsF(readoutFont(widgetFont, pixelSize)).height()
+                         / QFontMetricsF(readoutFont(widgetFont, base)).height();
+    return std::max(kPodHeight, std::ceil(kPodHeight * ratio));
+}
+
+bool IndustrialKnobPrivate::labelsClearOfPod(const QSize &size, const QFont &widgetFont, double dpr, const QRectF &pod,
+                                             double fontScale, MinimumMetrics *metrics) const
+{
+    const internal::LayoutRect keepOut = podKeepOut(pod);
+    const int width = size.width();
+    const int height = size.height();
+    if (metrics) {
+        const auto inside = [&](const internal::KnobScaleGeometry &g) {
+            return minimumLabelsInside(g, width, height, &keepOut, widgetFont, dpr, *metrics);
+        };
+        return inside(internal::knobScaleGeometryWhere(width, height, inside, fontScale));
+    }
+    const auto drawn = [&](const internal::KnobScaleGeometry &g) { return drawnInk(labelsAt(g, widgetFont, dpr)); };
+    return internal::knobLabelsInside(drawn(internal::knobScaleGeometry(width, height, drawn, &keepOut, fontScale)), width,
+                                      height, &keepOut);
+}
+
+QRectF IndustrialKnobPrivate::podAtSize(const QSize &size, const QFont &widgetFont, double dpr,
+                                        const MinimumReadout &readout, MinimumMetrics *metrics) const
+{
+    const double podWidth = podRect(size.width(), size.height(), readout.podCap, kPodHeight).width();
+    for (const MinimumReadout::Size &candidate : readout.sizes) {
+        if (!readoutFitsPod(candidate.ink, podWidth, candidate.podHeight)) continue;
+        const QRectF pod = podRect(size.width(), size.height(), readout.podCap, candidate.podHeight);
+        if (candidate.podHeight <= kPodHeight
+            || labelsClearOfPod(size, widgetFont, dpr, pod, readout.fontScale, metrics)) {
+            return pod;
+        }
+    }
+    return podRect(size.width(), size.height(), readout.podCap, readout.podHeight7pt);
 }
 
 internal::LayoutRect IndustrialKnobPrivate::podKeepOut(const QRectF &pod)
@@ -390,19 +444,28 @@ internal::LayoutRect IndustrialKnobPrivate::podKeepOut(const QRectF &pod)
     return {pod.x() - out, pod.y() - out, pod.width() + 2.0 * out, pod.height() + 2.0 * out};
 }
 
-void IndustrialKnobPrivate::podAndReadoutAt(ScaleLayout &layout, const QSize &size, const QFont &widgetFont, int dpi) const
+void IndustrialKnobPrivate::podAndReadoutAt(ScaleLayout &layout, const QSize &size, const QFont &widgetFont, double dpr,
+                                            int dpi, double fontScale) const
 {
-    // #226: the largest pixel size from 11 px down to 7 pt at which the widest readout fits; 7 pt below the minimum
+    // #226: the largest pixel size from 11 px (#64: times the font scale) down to 7 pt at which the widest readout fits
+    // the pod; 7 pt below the minimum. #64: the pod as high as that readout needs, higher than kPodHeight only where the
+    // labels keep out of it (option (a))
     const int smallest = internal::minimumReadoutPixelSize(dpi);
-    const int largest = std::max(kReadoutPixelSize, smallest);
-    layout.pod = podRect(size.width(), size.height(), podCap(widestReadoutInk(widgetFont, smallest)));
+    const int largest = largestReadoutPixelSize(fontScale, dpi);
+    const double cap = podCap(widestReadoutInk(widgetFont, smallest));
+    const double podWidth = podRect(size.width(), size.height(), cap, kPodHeight).width();
     layout.readoutPixelSize = smallest;
     for (int pixelSize = largest; pixelSize > smallest; --pixelSize) {
-        if (readoutFitsPod(widestReadoutInk(widgetFont, pixelSize), layout.pod.width())) {
+        const double podHeight = podHeightFor(widgetFont, pixelSize, dpi);
+        if (!readoutFitsPod(widestReadoutInk(widgetFont, pixelSize), podWidth, podHeight)) continue;
+        if (podHeight <= kPodHeight || !m_valueDisplayVisible
+            || labelsClearOfPod(size, widgetFont, dpr, podRect(size.width(), size.height(), cap, podHeight), fontScale,
+                                nullptr)) {
             layout.readoutPixelSize = pixelSize;
             break;
         }
     }
+    layout.pod = podRect(size.width(), size.height(), cap, podHeightFor(widgetFont, layout.readoutPixelSize, dpi));
 }
 
 double IndustrialKnobPrivate::readoutInkCentre(const QString &text, const QFont &font, double dpr) const
@@ -449,18 +512,20 @@ double IndustrialKnobPrivate::readoutInkCentre(const QString &text, const QFont 
 }
 
 const IndustrialKnobPrivate::ScaleLayout &IndustrialKnobPrivate::scaleFor(const QSize &size, const QFont &widgetFont,
-                                                                          double dpr, int dpi)
+                                                                          double dpr, int dpi, double fontScale)
 {
-    if (!m_scaleValid || m_scaleSize != size || m_scaleDpr != dpr || m_scaleDpi != dpi) {
+    if (!m_scaleValid || m_scaleSize != size || m_scaleDpr != dpr || m_scaleDpi != dpi
+        || m_scaleFontScale != fontScale) {
         ScaleLayout pod;
-        podAndReadoutAt(pod, size, widgetFont, dpi);
-        m_scale = labelsAt(fittedGeometry(size, widgetFont, dpr, m_valueDisplayVisible ? &pod.pod : nullptr),
+        podAndReadoutAt(pod, size, widgetFont, dpr, dpi, fontScale);
+        m_scale = labelsAt(fittedGeometry(size, widgetFont, dpr, m_valueDisplayVisible ? &pod.pod : nullptr, fontScale),
                            widgetFont, dpr);
         m_scale.pod = pod.pod;
         m_scale.readoutPixelSize = pod.readoutPixelSize;
         m_scaleSize = size;
         m_scaleDpr = dpr;
         m_scaleDpi = dpi;
+        m_scaleFontScale = fontScale;
         m_scaleValid = true;
     }
     return m_scale;
@@ -469,7 +534,8 @@ const IndustrialKnobPrivate::ScaleLayout &IndustrialKnobPrivate::scaleFor(const 
 bool IndustrialKnobPrivate::readoutFitsAtWidth(int width, const MinimumReadout &readout) const
 {
     return !m_valueDisplayVisible
-           || readoutFitsPod(readout.ink7pt, podRect(width, minimumHeightOf(width), readout.podCap).width());
+           || readoutFitsPod(readout.ink7pt, podRect(width, minimumHeightOf(width), readout.podCap, kPodHeight).width(),
+                             readout.podHeight7pt);
 }
 
 bool IndustrialKnobPrivate::widthKeepsScaleEnds(int width, bool lastLabelRequired, const QFont &widgetFont, double dpr,
@@ -482,9 +548,11 @@ bool IndustrialKnobPrivate::widthKeepsScaleEnds(int width, bool lastLabelRequire
     const int lowest = minimumHeightOf(width);
     const int tallest = std::max(lowest, static_cast<int>(std::ceil(width / internal::kKnobSideOfHeight)));
     for (const int height : {lowest, tallest}) {
-        const QRectF pod = podRect(width, height, readout.podCap);
+        // #64: the pod of this size, as high as its readout needs where the labels keep out of it
+        const QRectF pod = podAtSize(QSize(width, height), widgetFont, dpr, readout, metrics);
         const QRectF *keepOut = m_valueDisplayVisible ? &pod : nullptr;
-        const internal::KnobScaleGeometry geometry = fittedGeometry(QSize(width, height), widgetFont, dpr, keepOut, metrics);
+        const internal::KnobScaleGeometry geometry =
+            fittedGeometry(QSize(width, height), widgetFont, dpr, keepOut, readout.fontScale, metrics);
         // #226, #243: the pointer stays visible beyond the disc of the state mark
         if (!pointerVisibleBeyondStateMark(geometry)) return false;
         const internal::LayoutRect podOut = podKeepOut(pod);
@@ -511,12 +579,19 @@ bool IndustrialKnobPrivate::widthKeepsScaleEnds(int width, bool lastLabelRequire
     return true;
 }
 
-int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double dpr, int dpi) const
+int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double dpr, int dpi, double fontScale) const
 {
     const int ceiling = kPreferredWidth;
     MinimumReadout readout;
-    readout.ink7pt = widestReadoutInk(widgetFont, internal::minimumReadoutPixelSize(dpi));
+    const int smallest = internal::minimumReadoutPixelSize(dpi);
+    readout.ink7pt = widestReadoutInk(widgetFont, smallest);
     readout.podCap = podCap(readout.ink7pt);
+    readout.podHeight7pt = podHeightFor(widgetFont, smallest, dpi);
+    readout.fontScale = fontScale;
+    // #64: each readout size above 7 pt measured once for the whole search
+    for (int pixelSize = largestReadoutPixelSize(fontScale, dpi); pixelSize > smallest; --pixelSize) {
+        readout.sizes.push_back({pixelSize, widestReadoutInk(widgetFont, pixelSize), podHeightFor(widgetFont, pixelSize, dpi)});
+    }
     // #184: each label formatted once and measured once in the whole search (widths and radii tried), not at every
     // step. The texts and the table are dropped at the end of the computation, so they never hold an earlier font
     // or configuration
@@ -526,9 +601,9 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
     auto search = [&]() {
         // Ends that lie on each other at the preferred size never both fit (#60, part b): the first one is drawn
         const QSize preferredSize(ceiling, minimumHeightOf(ceiling));
-        const QRectF preferredPod = podRect(preferredSize.width(), preferredSize.height(), readout.podCap);
-        const internal::KnobScaleGeometry preferredGeometry =
-            fittedGeometry(preferredSize, widgetFont, dpr, m_valueDisplayVisible ? &preferredPod : nullptr, metrics);
+        const QRectF preferredPod = podAtSize(preferredSize, widgetFont, dpr, readout, metrics);
+        const internal::KnobScaleGeometry preferredGeometry = fittedGeometry(
+            preferredSize, widgetFont, dpr, m_valueDisplayVisible ? &preferredPod : nullptr, fontScale, metrics);
         std::vector<int> drawn;
         if (metrics) {
             minimumLabelsAt(preferredGeometry, widgetFont, dpr, *metrics);
@@ -590,9 +665,9 @@ int IndustrialKnobPrivate::computeMinimumWidth(const QFont &widgetFont, double d
 }
 
 double IndustrialKnobPrivate::scaleAngleAt(const QPointF &pos, const QSize &size, const QFont &widgetFont, double dpr,
-                                           int dpi)
+                                           int dpi, double fontScale)
 {
-    const internal::KnobScaleGeometry &scale = scaleFor(size, widgetFont, dpr, dpi).geometry;
+    const internal::KnobScaleGeometry &scale = scaleFor(size, widgetFont, dpr, dpi, fontScale).geometry;
     double dx = pos.x() - scale.centerX;
     double dy = pos.y() - scale.centerY;
 
@@ -649,10 +724,13 @@ QSize IndustrialKnob::minimumSizeHint() const
 {
     const double dpr = devicePixelRatioF();
     const int dpi = logicalDpiY();
-    if (d_ptr->m_minimumWidth == 0 || d_ptr->m_minimumWidthDpr != dpr || d_ptr->m_minimumWidthDpi != dpi) {
-        d_ptr->m_minimumWidth = d_ptr->computeMinimumWidth(font(), dpr, dpi);
+    const double scale = fontScaleOf(*this);
+    if (d_ptr->m_minimumWidth == 0 || d_ptr->m_minimumWidthDpr != dpr || d_ptr->m_minimumWidthDpi != dpi
+        || d_ptr->m_minimumWidthFontScale != scale) {
+        d_ptr->m_minimumWidth = d_ptr->computeMinimumWidth(font(), dpr, dpi, scale);
         d_ptr->m_minimumWidthDpr = dpr;
         d_ptr->m_minimumWidthDpi = dpi;
+        d_ptr->m_minimumWidthFontScale = scale;
     }
     return QSize(d_ptr->m_minimumWidth, IndustrialKnobPrivate::minimumHeightOf(d_ptr->m_minimumWidth));
 }
@@ -1041,7 +1119,7 @@ void IndustrialKnob::updateValueFromPoint(const QPointF &pos)
     // point, so a jump over the gap between the ends is seen as one. Past an end the value stays there until the
     // pointer comes back on that end, the way it came or after a full turn
     const double span = d_ptr->m_spanAngle;
-    const double angle = d_ptr->scaleAngleAt(pos, size(), font(), devicePixelRatioF(), logicalDpiY());
+    const double angle = d_ptr->scaleAngleAt(pos, size(), font(), devicePixelRatioF(), logicalDpiY(), fontScaleOf(*this));
     double dragAngle = d_ptr->m_dragAngle + std::remainder(angle - d_ptr->m_lastPointerAngle, 360.0);
     d_ptr->m_lastPointerAngle = angle;
     if (dragAngle >= span + 360.0) {
@@ -1064,10 +1142,10 @@ void IndustrialKnob::mousePressEvent(QMouseEvent *event)
         // #182: a press never changes the value. It starts a relative drag only on the dial as it is drawn, within
         // the radius of its scale geometry; #175: and not in the gap between the ends of the scale
         const internal::KnobScaleGeometry &dial =
-            d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY()).geometry;
+            d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY(), fontScaleOf(*this)).geometry;
         const QPointF pos = event->position();
         const bool onDial = std::hypot(pos.x() - dial.centerX, pos.y() - dial.centerY) <= dial.radius;
-        const double angle = d_ptr->scaleAngleAt(pos, size(), font(), devicePixelRatioF(), logicalDpiY());
+        const double angle = d_ptr->scaleAngleAt(pos, size(), font(), devicePixelRatioF(), logicalDpiY(), fontScaleOf(*this));
         if (onDial && angle <= d_ptr->m_spanAngle) {
             d_ptr->endAction(this); // A key held while the drag starts ends here
             d_ptr->m_isDragging = true;
@@ -1247,7 +1325,9 @@ void IndustrialKnob::renderStaticScale(const QSize &targetSize)
     painter.setRenderHint(QPainter::TextAntialiasing, true);
 
     d_ptr->m_cacheDpi = logicalDpiY();
-    const IndustrialKnobPrivate::ScaleLayout &layout = d_ptr->scaleFor(targetSize, font(), dpr, logicalDpiY());
+    d_ptr->m_cacheFontScale = fontScaleOf(*this);
+    const IndustrialKnobPrivate::ScaleLayout &layout =
+        d_ptr->scaleFor(targetSize, font(), dpr, logicalDpiY(), d_ptr->m_cacheFontScale);
     const internal::KnobScaleGeometry &scale = layout.geometry;
     const QPointF center(scale.centerX, scale.centerY);
     const double radius = scale.radius;
@@ -1375,13 +1455,15 @@ void IndustrialKnob::paintEvent(QPaintEvent *)
     // layout keeps the old minimum until it is told. Here, since a DPR can change on the same screen and has no event
     // of its own before Qt 6.6. Once: the minimum is computed again only when asked for
     if (d_ptr->m_minimumWidth != 0
-        && (d_ptr->m_minimumWidthDpr != devicePixelRatioF() || d_ptr->m_minimumWidthDpi != logicalDpiY())) {
+        && (d_ptr->m_minimumWidthDpr != devicePixelRatioF() || d_ptr->m_minimumWidthDpi != logicalDpiY()
+            || d_ptr->m_minimumWidthFontScale != fontScaleOf(*this))) {
         d_ptr->minimumSizeChanged(this);
     }
 
-    // #64: the cache follows the logical DPI, which can change alone (the width of the pod comes from the readout at 7 pt)
+    // #64: the cache follows the logical DPI, which can change alone (the width of the pod comes from the readout at 7 pt,
+    // and its height, the labels and the readout from the font scale)
     if (d_ptr->m_cacheDirty || d_ptr->m_cachePixmap.size() != (QSizeF(size()) * devicePixelRatioF()).toSize()
-        || d_ptr->m_cacheDpi != logicalDpiY()) {
+        || d_ptr->m_cacheDpi != logicalDpiY() || d_ptr->m_cacheFontScale != fontScaleOf(*this)) {
         renderStaticScale(size());
     }
 
@@ -1393,7 +1475,7 @@ void IndustrialKnob::paintEvent(QPaintEvent *)
     // 1. Fast Blit of Cached Scale & Frame
     painter.drawPixmap(0, 0, d_ptr->m_cachePixmap);
 
-    const internal::KnobScaleGeometry &scale = d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY()).geometry;
+    const internal::KnobScaleGeometry &scale = d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY(), fontScaleOf(*this)).geometry;
     const QPointF center(scale.centerX, scale.centerY);
     const double radius = scale.radius;
     const double knobRadius = radius * 0.65;
@@ -1526,7 +1608,7 @@ void IndustrialKnob::paintEvent(QPaintEvent *)
 
     // 7. Dynamic Digital Value Readout (Bottom Pod)
     if (d_ptr->m_valueDisplayVisible) {
-        const IndustrialKnobPrivate::ScaleLayout &layout = d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY());
+        const IndustrialKnobPrivate::ScaleLayout &layout = d_ptr->scaleFor(size(), font(), devicePixelRatioF(), logicalDpiY(), fontScaleOf(*this));
         const QRectF podRect = layout.pod;
 
         const QString valStr = d_ptr->readoutText();

@@ -29,21 +29,28 @@ RadialScaleGeometry radialScaleGeometry(double side)
     return g;
 }
 
-KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius)
+int knobLabelPixelSize(double radius, double fontScale)
+{
+    const double scale = std::isfinite(fontScale) && fontScale > 0.0 ? fontScale : 1.0;
+    const int cap = std::max(1, static_cast<int>(std::lround(11.0 * scale)));
+    return std::max(7, std::min(static_cast<int>(radius * 0.12 * scale), cap));
+}
+
+KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius, double fontScale)
 {
     KnobScaleGeometry g;
     g.centerX = centerX;
     g.centerY = centerY;
     g.radius = radius;
     g.scaleRadius = g.radius * 0.92;
-    g.labelFontPx = std::clamp(static_cast<int>(g.radius * 0.12), 7, 11);
+    g.labelFontPx = knobLabelPixelSize(g.radius, fontScale);
     return g;
 }
 
-KnobScaleGeometry knobScaleGeometry(double width, double height)
+KnobScaleGeometry knobScaleGeometry(double width, double height, double fontScale)
 {
     const double side = std::min(width, height * kKnobSideOfHeight);
-    return knobGeometryOfRadius(width * 0.5, side * 0.5 + 4.0, side * 0.5 - 4.0);
+    return knobGeometryOfRadius(width * 0.5, side * 0.5 + 4.0, side * 0.5 - 4.0, fontScale);
 }
 
 bool knobLabelInside(const LayoutRect &box, double width, double height, const LayoutRect *keepOut)
@@ -61,20 +68,20 @@ bool knobLabelsInside(const std::vector<LayoutRect> &boxes, double width, double
 }
 
 KnobScaleGeometry knobScaleGeometry(double width, double height, const KnobDrawnLabels &drawnLabels,
-                                    const LayoutRect *keepOut)
+                                    const LayoutRect *keepOut, double fontScale)
 {
     if (!drawnLabels) {
-        return knobScaleGeometry(width, height);
+        return knobScaleGeometry(width, height, fontScale);
     }
     return knobScaleGeometryWhere(width, height, [&](const KnobScaleGeometry &g) {
         return knobLabelsInside(drawnLabels(g), width, height, keepOut);
-    });
+    }, fontScale);
 }
 
 KnobScaleGeometry knobScaleGeometryWhere(double width, double height,
-                                         const std::function<bool(const KnobScaleGeometry &)> &fits)
+                                         const std::function<bool(const KnobScaleGeometry &)> &fits, double fontScale)
 {
-    const KnobScaleGeometry full = knobScaleGeometry(width, height);
+    const KnobScaleGeometry full = knobScaleGeometry(width, height, fontScale);
     if (fits(full)) {
         return full;
     }
@@ -83,12 +90,12 @@ KnobScaleGeometry knobScaleGeometryWhere(double width, double height,
     // same width would then give different labels
     const double smallest = full.radius * kKnobMinimumRadiusRatio;
     for (double radius = std::floor(full.radius * 2.0) * 0.5; radius >= smallest; radius -= 0.5) {
-        const KnobScaleGeometry g = knobGeometryOfRadius(full.centerX, full.centerY, radius);
+        const KnobScaleGeometry g = knobGeometryOfRadius(full.centerX, full.centerY, radius, fontScale);
         if (fits(g)) {
             return g;
         }
     }
-    return knobGeometryOfRadius(full.centerX, full.centerY, smallest);
+    return knobGeometryOfRadius(full.centerX, full.centerY, smallest, fontScale);
 }
 
 KnobLabelAngle knobLabelAngle(double angle)
