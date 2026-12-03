@@ -14,6 +14,7 @@
 #include "internal/ThumbwheelSwitchLayout.h"
 #include "internal/ThumbwheelSwitchTestAccess.h"
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "PixelTestUtils.h"
 #include "ScreenChangeTestUtils.h"
@@ -32,6 +33,10 @@ class tst_ThumbwheelSwitch : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void defaults();
     void valueIsRoundedToTheResolution();
     void nonFiniteValueIsRejected();
@@ -727,6 +732,42 @@ void tst_ThumbwheelSwitch::screenChangeOfAVisibleSwitch()
             return;
         }
     }
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<ThumbwheelSwitch>> fontDpiCases()
+{
+    return {
+        {"default", QSize(240, 140), [](ThumbwheelSwitch &) {}},
+        {"5.1 V", QSize(320, 140), [](ThumbwheelSwitch &w) { w.setDigitCount(5); w.setDecimals(1); w.setUnit(QStringLiteral("V")); w.setValue(125.0); }},
+    };
+}
+
+void tst_ThumbwheelSwitch::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_ThumbwheelSwitch::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_ThumbwheelSwitch::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_ThumbwheelSwitch::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_ThumbwheelSwitch)

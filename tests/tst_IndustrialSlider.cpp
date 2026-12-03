@@ -17,6 +17,7 @@
 #include "internal/RadialGaugeLayout.h"
 #include "internal/TankDisplayLayout.h"
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "IndustrialSliderTestUtils.h"
@@ -39,6 +40,10 @@ class tst_IndustrialSlider : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void defaults();
     void scaleLabelsFollowThePrecision_data();
     void scaleLabelsFollowThePrecision();
@@ -1162,6 +1167,43 @@ void tst_IndustrialSlider::scaleLabelsFollowThePrecision()
     const QStringList drawn = TextRecorder::drawnTexts(w);
     QVERIFY2(TextRecorder::containsRun(drawn, expected),
              qPrintable(QStringLiteral("drawn: %1").arg(drawn.join(QStringLiteral(" | ")))));
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<IndustrialSlider>> fontDpiCases()
+{
+    return {
+        {"default", QSize(320, 120), [](IndustrialSlider &) {}},
+        {"deviating", QSize(320, 120), [](IndustrialSlider &s) { s.setDeviationThreshold(5.0); s.setSetpoint(60.0); s.setFeedback(15.0); }},
+        {"vertical", QSize(120, 320), [](IndustrialSlider &s) { s.setOrientation(Qt::Vertical); s.setSetpoint(30.0); }},
+    };
+}
+
+void tst_IndustrialSlider::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_IndustrialSlider::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_IndustrialSlider::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_IndustrialSlider::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_IndustrialSlider)

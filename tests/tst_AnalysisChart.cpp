@@ -6,6 +6,7 @@
 #include <QtIndustrialWidgets/AnalysisChart.h>
 #include <QtIndustrialWidgets/StripChart.h>
 
+#include "FontDpiTestUtils.h"
 #include "TestDateTime.h"
 #include "internal/StripChartTestAccess.h"
 #include "internal/AnalysisChartTestAccess.h"
@@ -165,6 +166,10 @@ class tst_AnalysisChart : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void channelIdsAreStable();
     void clearKeepsChannels();
     void dataIsCopied();
@@ -1394,6 +1399,55 @@ void tst_AnalysisChart::tracesStayInsideThePlotColumns()
         }
     }
     QVERIFY(inside > frame.widthDev); // the trace was drawn
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<AnalysisChart>> fontDpiCases()
+{
+    return {
+        {"empty", QSize(480, 300), [](AnalysisChart &) {}},
+        {"one channel, cursors", QSize(480, 300), [](AnalysisChart &c) {
+             const int channel = c.addChannel(QStringLiteral("Torque"), Qt::cyan);
+             std::vector<std::chrono::nanoseconds> t;
+             std::vector<double> v;
+             for (int i = 0; i <= 200; ++i) {
+                 t.push_back(std::chrono::milliseconds(50 * i));
+                 v.push_back(std::sin(i * 0.1) * 40.0 + 50.0);
+             }
+             QVERIFY(c.setChannelData(channel, t.data(), v.data(), static_cast<int>(t.size())));
+             c.setCursorVisible(AnalysisChart::Cursor::A, true);
+             c.setCursorPosition(AnalysisChart::Cursor::A, std::chrono::seconds(3));
+             c.setCursorVisible(AnalysisChart::Cursor::B, true);
+             c.setCursorPosition(AnalysisChart::Cursor::B, std::chrono::seconds(7));
+         }},
+    };
+}
+
+void tst_AnalysisChart::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_AnalysisChart::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_AnalysisChart::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_AnalysisChart::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_AnalysisChart)

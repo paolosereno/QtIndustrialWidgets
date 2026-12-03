@@ -1,0 +1,133 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Paolo Sereno <pablitos1024@gmail.com>
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#pragma once
+
+#include "FontTestUtils.h"
+#include "ScreenChangeTestUtils.h"
+
+#include <QtCore/QString>
+#include <QtGui/QFont>
+#include <QtTest/QtTest>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QWidget>
+
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <vector>
+
+// #227: the texts that a widget sizes from its geometry follow the ratio of its font to the application font
+// (#51, rule (b)), measured at the logical DPI of the widget. On a screen of another logical DPI than the primary
+// (the test has one screen, at 96 DPI; the widget reads its DPI from metric(), see ScreenChange::FakeScreen):
+// - applicationFontAtAnotherDpi: a widget given the application font, or a font set by pixel size that has the size
+//   of the application font at that DPI, draws and sizes itself as one that inherits the application font;
+// - widgetFontAcrossADpiChange: a widget given another font before the DPI changes draws and sizes itself as one
+//   given that font after.
+// Widget against widget: no fixed value, no reference drawn apart.
+namespace FontDpi {
+
+template <class W>
+struct Case {
+    const char *name;
+    QSize size;
+    std::function<void(W &)> configure;
+};
+
+// The screens of #227: logical DPI alone, and with a fractional device pixel ratio
+inline void addScreens()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addRow("DPI 120") << 1.0 << 120;
+    QTest::addRow("DPI 144") << 1.0 << 144;
+    QTest::addRow("DPR 1.5, DPI 144") << 1.5 << 144;
+}
+
+// A shown widget of \a c on a screen of \a dpr and \a dpi, with \a font if it is not null (setFont() after the
+// configuration, as a user would). Owned by \a windows
+template <class W>
+ScreenChange::FakeScreen<W> *makeWidget(std::vector<std::unique_ptr<QWidget>> &windows, const Case<W> &c, double dpr,
+                                        int dpi, const QFont *font)
+{
+    windows.push_back(std::make_unique<QWidget>());
+    QWidget &window = *windows.back();
+    auto *widget = new ScreenChange::FakeScreen<W>(&window);
+    widget->fakeDpr = dpr;
+    widget->fakeDpi = dpi;
+    widget->setFocusPolicy(Qt::NoFocus);
+    c.configure(*widget);
+    if (font) widget->setFont(*font);
+    widget->resize(c.size);
+    window.resize(c.size);
+    window.show();
+    return widget;
+}
+
+// \a actual draws and sizes itself as \a expected. Reports through QtTest
+inline void compareWidgets(QWidget &expected, QWidget &actual, const QString &what)
+{
+    QVERIFY2(QTest::qWaitForWindowExposed(expected.window()) && QTest::qWaitForWindowExposed(actual.window()),
+             qPrintable(what + QStringLiteral(": window not exposed")));
+    const QSize expectedMinimum = expected.minimumSizeHint();
+    const QSize actualMinimum = actual.minimumSizeHint();
+    QVERIFY2(actualMinimum == expectedMinimum,
+             qPrintable(what + QStringLiteral(": minimumSizeHint() %1 x %2, expected %3 x %4")
+                                   .arg(actualMinimum.width()).arg(actualMinimum.height())
+                                   .arg(expectedMinimum.width()).arg(expectedMinimum.height())));
+    const int differing = FontTest::differingPixelCount(FontTest::render(expected), FontTest::render(actual));
+    QVERIFY2(differing == 0, qPrintable(what + QStringLiteral(": %1 pixels differ").arg(differing)));
+}
+
+template <class W>
+void checkApplicationFontAtDpi(const std::vector<Case<W>> &cases, double dpr, int dpi)
+{
+    const QFont application = QApplication::font();
+    QVERIFY2(application.pointSizeF() > 0.0, "the application font of the test is set in points");
+    // The application font at this DPI, in pixels: 9 pt is 15 px at 120 DPI and 18 px at 144 DPI
+    const double applicationPx = application.pointSizeF() * dpi / 72.0;
+    QVERIFY2(applicationPx == std::round(applicationPx),
+             qPrintable(QStringLiteral("%1 pt is not a whole number of px at %2 DPI").arg(application.pointSizeF()).arg(dpi)));
+    QFont pixel = application;
+    pixel.setPixelSize(static_cast<int>(applicationPx));
+    for (const Case<W> &c : cases) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        auto *inherited = makeWidget(windows, c, dpr, dpi, nullptr);
+        QCOMPARE(inherited->logicalDpiY(), dpi);
+        QCOMPARE(inherited->devicePixelRatioF(), dpr);
+        auto *set = makeWidget(windows, c, dpr, dpi, &application);
+        auto *sized = makeWidget(windows, c, dpr, dpi, &pixel);
+        compareWidgets(*inherited, *set, QStringLiteral("%1, setFont(application font)").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
+        compareWidgets(*inherited, *sized,
+                       QStringLiteral("%1, the application font set as %2 px").arg(QLatin1String(c.name)).arg(applicationPx));
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
+template <class W>
+void checkWidgetFontAcrossDpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi)
+{
+    const QFont other = FontTest::otherFont(QApplication::font());
+    for (const Case<W> &c : cases) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        // Given the font at 96 DPI and drawn there, then on the new screen
+        auto *moved = makeWidget(windows, c, 1.0, 96, &other);
+        QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+        (void)moved->minimumSizeHint();
+        (void)FontTest::render(*moved);
+        moved->fakeDpr = dpr;
+        moved->fakeDpi = dpi;
+        QCOMPARE(moved->logicalDpiY(), dpi);
+        moved->repaint();
+        // Given the font on the new screen
+        auto *fresh = makeWidget(windows, c, dpr, dpi, &other);
+        compareWidgets(*fresh, *moved, QStringLiteral("%1, other font set before the DPI change").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
+} // namespace FontDpi

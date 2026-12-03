@@ -7,6 +7,7 @@
 #include <QtIndustrialWidgets/LinearGauge.h>
 
 #include "ScaleLabelCases.h"
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "ReadoutTestUtils.h"
@@ -41,6 +42,10 @@ class tst_LinearGauge : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void labelPixelSizeRule();
     void fontScaleFromEffectiveSize();
     void fontScaleAtTheWidgetDpi_data();
@@ -1836,6 +1841,42 @@ void tst_LinearGauge::initialValueFollowsTheRange()
     QCOMPARE(explicitZero.valueState(), ValueState::Underrange);
     QCOMPARE(explicitZero.rawValue(), 0.0);
     QCOMPARE(explicitZero.value(), 10.0);
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<LinearGauge>> fontDpiCases()
+{
+    return {
+        {"horizontal, 0-8000", QSize(360, 110), [](LinearGauge &g) { g.setRange(0.0, 8000.0); g.setValue(2400.0); }},
+        {"vertical, 0-100", QSize(110, 300), [](LinearGauge &g) { g.setOrientation(Qt::Vertical); g.setValue(40.0); }},
+    };
+}
+
+void tst_LinearGauge::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_LinearGauge::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_LinearGauge::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_LinearGauge::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_LinearGauge)

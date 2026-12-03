@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/StripChart.h>
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 
 #include <memory>
@@ -39,6 +40,10 @@ class tst_StripChart : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void plotMarginsFollowWidgetFontSize();
     void fontChangeRefreshesCache();
     void labelsFollowWidgetFont();
@@ -3309,6 +3314,48 @@ void tst_StripChart::plotMarginsFollowWidgetFontSize()
     QCOMPARE(b.top(), 2.0 * a.top());
     QCOMPARE(b.right(), a.right()); // the right margin holds no labels
     QCOMPARE(300.0 - b.bottom(), 2.0 * (300.0 - a.bottom()));
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<StripChart>> fontDpiCases()
+{
+    return {
+        {"empty", QSize(480, 260), [](StripChart &) {}},
+        {"empty, 400 px", QSize(400, 260), [](StripChart &) {}},
+        {"one channel, legend", QSize(480, 260), [](StripChart &c) {
+             const int channel = c.addChannel(QStringLiteral("Flow"), Qt::cyan);
+             for (int i = 0; i <= 100; ++i) {
+                 c.addSample(channel, std::chrono::milliseconds(100 * i), std::sin(i * 0.2) * 40.0 + 50.0);
+             }
+         }},
+    };
+}
+
+void tst_StripChart::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_StripChart::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_StripChart::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_StripChart::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_StripChart)
