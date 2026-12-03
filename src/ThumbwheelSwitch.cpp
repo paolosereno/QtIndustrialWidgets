@@ -332,9 +332,9 @@ void ThumbwheelSwitchPrivate::takeValue(double value)
     m_rejectedOverflow = false;
 }
 
-ThumbwheelSwitchPrivate::Fonts ThumbwheelSwitchPrivate::fontsFor(const QFont &widgetFont, double logicalDpi)
+ThumbwheelSwitchPrivate::Fonts ThumbwheelSwitchPrivate::fontsFor(const QFont &widgetFont, const QPaintDevice *device)
 {
-    return internal::panelFonts(widgetFont, logicalDpi, kLabelPx, kDigitPx);
+    return internal::panelFonts(widgetFont, device, kLabelPx, kDigitPx);
 }
 
 QString ThumbwheelSwitchPrivate::statusText(QChar digitChar) const
@@ -372,7 +372,7 @@ internal::ThumbwheelLayoutInput ThumbwheelSwitchPrivate::layoutInput(double w, d
 
 internal::ThumbwheelLayout ThumbwheelSwitchPrivate::currentLayout(const ThumbwheelSwitch *q) const
 {
-    const Fonts fonts = fontsFor(q->font(), q->logicalDpiY());
+    const Fonts fonts = fontsFor(q->font(), q);
     return internal::layoutThumbwheel(layoutInput(q->width(), q->height(), fonts, !q->isEnabled()));
 }
 
@@ -416,7 +416,7 @@ QSize ThumbwheelSwitch::minimumSizeHint() const
 {
     const double dpi = logicalDpiY();
     d_ptr->m_minimumDpi = dpi;
-    const ThumbwheelSwitchPrivate::Fonts fonts = ThumbwheelSwitchPrivate::fontsFor(font(), dpi);
+    const ThumbwheelSwitchPrivate::Fonts fonts = ThumbwheelSwitchPrivate::fontsFor(font(), this);
     const QSizeF s = internal::minimumThumbwheelSize(d_ptr->layoutInput(0.0, 0.0, fonts, !isEnabled()));
     return QSize(static_cast<int>(std::ceil(s.width())), static_cast<int>(std::ceil(s.height())));
 }
@@ -809,7 +809,7 @@ void ThumbwheelSwitch::paintEvent(QPaintEvent *)
         updateGeometry();
     }
 
-    const ThumbwheelSwitchPrivate::Fonts fonts = ThumbwheelSwitchPrivate::fontsFor(font(), logicalDpiY());
+    const ThumbwheelSwitchPrivate::Fonts fonts = ThumbwheelSwitchPrivate::fontsFor(font(), this);
     const internal::ThumbwheelLayoutInput in = d_ptr->layoutInput(width(), height(), fonts, !isEnabled());
     const internal::ThumbwheelLayout layout = internal::layoutThumbwheel(in);
     const internal::ThumbwheelFormat &format = d_ptr->m_format;

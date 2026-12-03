@@ -445,7 +445,7 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
             // #37 point 1 / #51: the largest size between 8 px and the height-derived one at which at
             // least every other label is drawn; both limits scaled by the widget font (rule (b))
             const QStringList labelTexts = d_ptr->majorLabelTexts();
-            const double fontScale = internal::fontScale(font(), QApplication::font());
+            const double fontScale = internal::fontScale(font(), QApplication::font(), this);
             auto labelFontAt = [this](int px) {
                 QFont lf = font(); // #51: the widget font, not the application font of the pixmap painter
                 lf.setPixelSize(px);
@@ -576,7 +576,7 @@ void LinearGauge::renderStaticScale(const QSize &targetSize)
             // #37 point 1 / #51: the largest size between 8 px and the height-derived one at which at
             // least every other label is drawn; both limits scaled by the widget font (rule (b))
             const QStringList labelTexts = d_ptr->majorLabelTexts();
-            const double fontScale = internal::fontScale(font(), QApplication::font());
+            const double fontScale = internal::fontScale(font(), QApplication::font(), this);
             auto labelFontAt = [this](int px) {
                 QFont lf = font(); // #51: the widget font, not the application font of the pixmap painter
                 lf.setPixelSize(px);
@@ -718,7 +718,7 @@ void LinearGauge::paintEvent(QPaintEvent *)
             const internal::GaugeRect pod = internal::linearGaugeDisplayRect(true, width(), height());
             QRectF podRect(pod.x, pod.y, pod.w, pod.h);
             QFont f = font();
-            f.setPixelSize(internal::scalePixelSize(12, internal::fontScale(font(), QApplication::font())));
+            f.setPixelSize(internal::scalePixelSize(12, internal::fontScale(font(), QApplication::font(), this)));
             f.setBold(true);
             // Greyscale antialiasing, as before the pod was opaque (#159): no coloured glyph edges
             f.setStyleStrategy(QFont::StyleStrategy(f.styleStrategy() | QFont::NoSubpixelAntialias));
@@ -781,7 +781,7 @@ void LinearGauge::paintEvent(QPaintEvent *)
             const internal::GaugeRect pod = internal::linearGaugeDisplayRect(false, width(), height());
             QRectF podRect(pod.x, pod.y, pod.w, pod.h);
             QFont f = font();
-            f.setPixelSize(internal::scalePixelSize(12, internal::fontScale(font(), QApplication::font())));
+            f.setPixelSize(internal::scalePixelSize(12, internal::fontScale(font(), QApplication::font(), this)));
             f.setBold(true);
             // Greyscale antialiasing, as before the pod was opaque (#159): no coloured glyph edges
             f.setStyleStrategy(QFont::StyleStrategy(f.styleStrategy() | QFont::NoSubpixelAntialias));

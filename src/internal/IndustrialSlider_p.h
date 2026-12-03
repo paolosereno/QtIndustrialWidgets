@@ -180,7 +180,7 @@ public:
     // Fonts of a widget font at a logical DPI
     using Fonts = internal::PanelFonts;
 
-    static Fonts fontsFor(const QFont &widgetFont, double logicalDpi);
+    static Fonts fontsFor(const QFont &widgetFont, const QPaintDevice *device);
 
     // \a disabled: the slider is disabled (#243), so the setpoint panel holds the ⊘
     [[nodiscard]] internal::SliderLayoutInput layoutInput(double w, double h, const Fonts &fonts, bool disabled) const;

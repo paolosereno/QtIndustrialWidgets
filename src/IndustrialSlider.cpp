@@ -324,9 +324,9 @@ QStringList IndustrialSliderPrivate::majorLabelTexts() const
     return internal::scaleLabelTexts(values, m_precision);
 }
 
-IndustrialSliderPrivate::Fonts IndustrialSliderPrivate::fontsFor(const QFont &widgetFont, double logicalDpi)
+IndustrialSliderPrivate::Fonts IndustrialSliderPrivate::fontsFor(const QFont &widgetFont, const QPaintDevice *device)
 {
-    return internal::panelFonts(widgetFont, logicalDpi, kLabelPx, kReadoutPx);
+    return internal::panelFonts(widgetFont, device, kLabelPx, kReadoutPx);
 }
 
 internal::SliderLayoutInput IndustrialSliderPrivate::layoutInput(double w, double h, const Fonts &fonts, bool disabled) const
@@ -486,7 +486,7 @@ QSize IndustrialSlider::sizeHint() const
     // Room for the whole readouts at their preferred size: the setpoint at the end values of the scale, with the tag
     // and the unit; the feedback as the widest text it can show at those values and at ±Inf (">max", "<min"), with
     // either deviation mark and a range triangle
-    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), logicalDpiY());
+    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), this);
     const internal::SliderLayoutInput in = d_ptr->layoutInput(0.0, 0.0, fonts, !isEnabled());
     double pod = 0.0;
     if (d_ptr->m_readoutVisible) {
@@ -539,7 +539,7 @@ QSize IndustrialSlider::minimumSizeHint() const
 {
     const double dpi = logicalDpiY();
     d_ptr->m_minimumDpi = dpi;
-    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), dpi);
+    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), this);
     const internal::SliderLayoutInput in = d_ptr->layoutInput(0.0, 0.0, fonts, !isEnabled());
     d_ptr->m_minimumPodWidth = in.text.podMinWidth;
     const QSizeF s = internal::minimumSliderSize(in);
@@ -886,7 +886,7 @@ void IndustrialSlider::mousePressEvent(QMouseEvent *event)
     }
     if (event->button() == Qt::LeftButton) {
         // #182: a press never changes the setpoint. It starts a relative drag only on the handle as it is drawn
-        const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), logicalDpiY());
+        const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), this);
         internal::SliderLayoutInput in = d_ptr->layoutInput(width(), height(), fonts, !isEnabled());
         in.devicePixelRatio = devicePixelRatioF();
         const internal::SliderLayout layout = internal::layoutSlider(in);
@@ -1068,7 +1068,7 @@ void IndustrialSlider::paintEvent(QPaintEvent *)
         updateGeometry();
     }
 
-    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), logicalDpiY());
+    const IndustrialSliderPrivate::Fonts fonts = IndustrialSliderPrivate::fontsFor(font(), this);
     internal::SliderLayoutInput in = d_ptr->layoutInput(width(), height(), fonts, !isEnabled());
     in.devicePixelRatio = devicePixelRatioF();
     const internal::SliderLayout layout = internal::layoutSlider(in);

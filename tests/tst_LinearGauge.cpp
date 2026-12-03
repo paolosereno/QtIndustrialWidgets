@@ -353,7 +353,7 @@ VerticalLabels verticalLabels(const LinearGauge &gauge, double maximum, int prec
                                                        gauge.digitalDisplayVisible());
     out.room = internal::linearGaugeVerticalRoom(gauge.width(), gauge.height(), gauge.isThermometerMode(),
                                                  gauge.digitalDisplayVisible());
-    const double scale = internal::fontScale(gauge.font(), QApplication::font());
+    const double scale = internal::fontScale(gauge.font(), QApplication::font(), &gauge);
     const int px = internal::chooseVerticalLabelPixelSize(
         internal::scalePixelSize(internal::linearGaugeBaseLabelPixelSize(true, gauge.height()), scale),
         internal::scalePixelSize(8, scale), out.scaleLength, out.room, metricsAt, minGapAt);
@@ -840,7 +840,7 @@ void tst_LinearGauge::scaleLabelsReadable()
         f.setBold(true);
         return f;
     };
-    const double scale = internal::fontScale(gauge.font(), QApplication::font());
+    const double scale = internal::fontScale(gauge.font(), QApplication::font(), &gauge);
     const int fontPx = !horizontal ? verticalLabels(gauge, maximum, precision).font.pixelSize() : internal::chooseLabelPixelSize(
         internal::scalePixelSize(internal::linearGaugeBaseLabelPixelSize(false, size.height()), scale),
         internal::scalePixelSize(8, scale),
@@ -1403,18 +1403,19 @@ void tst_LinearGauge::labelPixelSizeRule()
 void tst_LinearGauge::fontScaleFromEffectiveSize()
 {
     const QFont app = QApplication::font();
-    QCOMPARE(internal::fontScale(app, app), 1.0);
-    const double appPx = internal::effectivePixelSize(app);
+    const QWidget widget; // #227: sizes at the logical DPI of the widget
+    QCOMPARE(internal::fontScale(app, app, &widget), 1.0);
+    const double appPx = internal::effectivePixelSize(app, &widget);
     QVERIFY(appPx > 0.0);
     // A font set by pixel size (pointSize() == -1) at twice the application font's effective size
     QFont pixel = app;
     pixel.setPixelSize(static_cast<int>(std::lround(2.0 * appPx)));
     QCOMPARE(pixel.pointSize(), -1);
-    QVERIFY(std::abs(internal::fontScale(pixel, app) - 2.0) < 0.1);
+    QVERIFY(std::abs(internal::fontScale(pixel, app, &widget) - 2.0) < 0.1);
     // A font set by point size, 1.5 times the application's
     QFont point = app;
     point.setPointSizeF(app.pointSizeF() * 1.5);
-    QVERIFY(std::abs(internal::fontScale(point, app) - 1.5) < 0.1);
+    QVERIFY(std::abs(internal::fontScale(point, app, &widget) - 1.5) < 0.1);
     QCOMPARE(internal::scalePixelSize(9, 1.0), 9);
     QCOMPARE(internal::scalePixelSize(9, 2.0), 18);
     QCOMPARE(internal::scalePixelSize(9, 0.05), 1);
@@ -1446,15 +1447,15 @@ void tst_LinearGauge::fontScaleAtTheWidgetDpi()
     set.fakeDpi = dpi;
     QCOMPARE(set.logicalDpiY(), dpi);
     set.setFont(app);
-    QCOMPARE(internal::fontScale(set.font(), app), 1.0);
+    QCOMPARE(internal::fontScale(set.font(), app, &set), 1.0);
     ScreenChange::FakeScreen<QWidget> inherited;
     inherited.fakeDpi = dpi;
-    QCOMPARE(internal::fontScale(inherited.font(), app), 1.0);
+    QCOMPARE(internal::fontScale(inherited.font(), app, &inherited), 1.0);
     // A font of 12 px against the application font at that DPI (9 pt: 12, 15 and 18 px at 96, 120 and 144 DPI)
     QFont pixel = app;
     pixel.setPixelSize(12);
     const double applicationPx = app.pointSizeF() * dpi / 72.0;
-    QCOMPARE(internal::fontScale(pixel, app), 12.0 / applicationPx);
+    QCOMPARE(internal::fontScale(pixel, app, &set), 12.0 / applicationPx);
 }
 
 // #151: a NaN input empties the tube and bulb and hatches them, so the last valid value is never shown

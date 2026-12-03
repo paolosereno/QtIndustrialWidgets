@@ -37,12 +37,13 @@ const QString kFaultTag = QStringLiteral("FAULT");
 
 } // namespace
 
-ValveIndicatorPrivate::Fonts ValveIndicatorPrivate::fontsFor(const QFont &widgetFont, double logicalDpi)
+ValveIndicatorPrivate::Fonts ValveIndicatorPrivate::fontsFor(const QFont &widgetFont, const QPaintDevice *device)
 {
     Fonts f;
-    const double scale = internal::fontScale(widgetFont, QApplication::font());
+    // #227: the ratio at the logical DPI of the widget
+    const double scale = internal::fontScale(widgetFont, QApplication::font(), device);
     // #60: no text below 7 pt
-    f.minimumPx = internal::minimumReadoutPixelSize(logicalDpi);
+    f.minimumPx = internal::minimumReadoutPixelSize(device ? device->logicalDpiY() : 0.0);
     f.tag = widgetFont;
     f.tag.setBold(true);
     f.tag.setPixelSize(std::max(f.minimumPx, internal::scalePixelSize(kTagPx, scale)));
@@ -110,7 +111,7 @@ QColor ValveIndicator::readoutColor() const { return d_ptr->m_readoutColor; }
 
 QSize ValveIndicator::sizeHint() const
 {
-    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), logicalDpiY());
+    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), this);
     const QSizeF s = internal::valveSizeAtScale(d_ptr->layoutInput(0.0, 0.0, fonts), internal::kValvePreferredScale);
     return QSize(static_cast<int>(s.width()), static_cast<int>(s.height())).expandedTo(minimumSizeHint());
 }
@@ -119,7 +120,7 @@ QSize ValveIndicator::minimumSizeHint() const
 {
     const double dpi = logicalDpiY();
     d_ptr->m_minimumDpi = dpi;
-    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), dpi);
+    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), this);
     const QSizeF s = internal::minimumValveSize(d_ptr->layoutInput(0.0, 0.0, fonts));
     return QSize(static_cast<int>(s.width()), static_cast<int>(s.height()));
 }
@@ -236,7 +237,7 @@ void ValveIndicator::paintEvent(QPaintEvent *)
         updateGeometry();
     }
 
-    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), logicalDpiY());
+    const ValveIndicatorPrivate::Fonts fonts = ValveIndicatorPrivate::fontsFor(font(), this);
     const internal::ValveLayoutInput in = d_ptr->layoutInput(width(), height(), fonts);
     const internal::ValveLayout layout = internal::layoutValve(in);
     d_ptr->m_lastLayout = layout;

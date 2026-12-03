@@ -521,7 +521,7 @@ QSize AnalysisChart::sizeHint() const
 QSize AnalysisChart::minimumSizeHint() const
 {
     // #44 rule: from the minimum size up the readout band is whole (its rows and its widest columns)
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     const double top = (d_ptr->legendVisible ? 30.0 : 12.0) * scale;
     const double height = top + 60.0 + 26.0 * scale + readoutBandHeight();
     const double width = std::max(240.0, readoutBandWidth() + 16.0);
@@ -533,7 +533,7 @@ QSize AnalysisChart::minimumSizeHint() const
 QRectF AnalysisChart::plotArea() const
 {
     // #51 rule (b), as StripChart: the room for the labels and the legend grows with the widget font
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     const double top = (d_ptr->legendVisible ? 30.0 : 12.0) * scale;
     const double bottom = 26.0 * scale + readoutBandHeight();
     const double right = 12.0;
@@ -573,7 +573,7 @@ void AnalysisChart::paintEvent(QPaintEvent * /*event*/)
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
 
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     const QFont font = labelFont(*this, scale);
     const QFontMetricsF fm(font);
     const QRectF plot = plotArea();
@@ -950,7 +950,7 @@ double AnalysisChart::readoutBandHeight() const
 {
     const int rows = static_cast<int>(readoutRows().size());
     if (rows == 0) return 0.0;
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     const QFontMetricsF fm(labelFont(*this, scale));
     return rows * (fm.height() + 3.0) + 6.0;
 }
@@ -959,7 +959,7 @@ double AnalysisChart::readoutBandWidth() const
 {
     const QList<QStringList> rows = readoutRows();
     if (rows.isEmpty()) return 0.0;
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     const QFontMetricsF fm(labelFont(*this, scale));
     double w = 0.0;
     for (double c : readoutColumnWidths(rows, fm)) w += c + kReadoutColumnGap;

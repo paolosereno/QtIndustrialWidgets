@@ -929,7 +929,7 @@ void StripChart::updateAutoScaling()
 QRectF StripChart::plotArea() const
 {
     // #51 rule (b): the room for the labels and the legend grows with the widget font
-    const double scale = internal::fontScale(font(), QApplication::font());
+    const double scale = internal::fontScale(font(), QApplication::font(), this);
     double leftMargin = 42.0 * scale; // Room for Y-axis labels
     double rightMargin = 12.0;
     double topMargin = (d_ptr->m_legendVisible ? 30.0 : 12.0) * scale;
@@ -1002,7 +1002,7 @@ void StripChart::renderStaticGrid(const QSize &targetSize)
     painter.drawRoundedRect(screenRect, 4.0, 4.0);
 
     // #51 rule (b): the label font follows the widget font size
-    const int fontSize = internal::scalePixelSize(9, internal::fontScale(this->font(), QApplication::font()));
+    const int fontSize = internal::scalePixelSize(9, internal::fontScale(this->font(), QApplication::font(), this));
 
     // #208: the value axis on a round 1-2-5 step, at most horizontalDivisions divisions and fewer when the plot is
     // too short for a label per division (1.4 font sizes, the height of the label box). The divisions are counted
@@ -1042,7 +1042,7 @@ void StripChart::renderStaticGrid(const QSize &targetSize)
             // shorter than W_dev ns is shown as a W_dev ns window)
             const int widthDev = std::max(1, static_cast<int>(std::round(plotRect.width() * dpr)));
             const qint64 spanNs = internal::effectiveTimeSpan(d_ptr->m_timeSpan.count(), widthDev);
-            auto tickResult = internal::computeTimeTicks(0, spanNs, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font()));
+            auto tickResult = internal::computeTimeTicks(0, spanNs, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font(), this));
 
             for (const auto &tick : tickResult.ticks) {
                 double frac = static_cast<double>(tick.tNs) / static_cast<double>(spanNs);
@@ -1148,7 +1148,7 @@ void StripChart::paintEvent(QPaintEvent *)
             if (d_ptr->m_timeLabelFormat == TimeLabelFormat::Relative) {
                 // Same ticks as the static grid: effective window length
                 const qint64 windowNs = internal::effectiveTimeSpan(spanNs, W_dev);
-                auto tickResult = internal::computeTimeTicks(0, windowNs, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font()));
+                auto tickResult = internal::computeTimeTicks(0, windowNs, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font(), this));
                 d_ptr->lastFrame.xTicks.reserve(tickResult.ticks.size());
                 for (const auto &tick : tickResult.ticks) {
                     double frac = static_cast<double>(tick.tNs) / static_cast<double>(windowNs);
@@ -1167,7 +1167,7 @@ void StripChart::paintEvent(QPaintEvent *)
                 }
                 auto win = internal::computeTimeWindow(tLatest, spanNs, W_dev);
                 const internal::PlotXMapping tickMap = internal::makePlotXMapping(win.grid, win.kStart, plotLeftDevExact);
-                auto tickResult = internal::computeTimeTicks(win.tStart, win.tEnd, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font()));
+                auto tickResult = internal::computeTimeTicks(win.tStart, win.tEnd, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font(), this));
                 d_ptr->lastFrame.xTicks.reserve(tickResult.ticks.size());
                 for (const auto &tick : tickResult.ticks) {
                     double x = toLogicalX(tickMap.positionDev(tick.tNs));
@@ -1212,11 +1212,11 @@ void StripChart::paintEvent(QPaintEvent *)
         qint64 tEnd = win.tEnd;
         qint64 tStart = win.tStart;
 
-        auto tickResult = internal::computeTimeTicks(tStart, tEnd, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font()));
+        auto tickResult = internal::computeTimeTicks(tStart, tEnd, plotRect.width(), 60.0 * internal::fontScale(this->font(), QApplication::font(), this));
 
         QPen fineGridPen(d_ptr->m_gridColor, 1.0, Qt::DotLine);
         // #51 rule (b): the label font follows the widget font size
-        const int fontSize = internal::scalePixelSize(9, internal::fontScale(this->font(), QApplication::font()));
+        const int fontSize = internal::scalePixelSize(9, internal::fontScale(this->font(), QApplication::font(), this));
         QFont font = painter.font();
         font.setPixelSize(fontSize);
         painter.setFont(font);
@@ -1708,7 +1708,7 @@ void StripChart::paintEvent(QPaintEvent *)
     // 3. Channel Legend and Real-Time Readouts (Top Bar)
     if (d_ptr->m_legendVisible && !d_ptr->m_channels.empty()) {
         double curX = plotRect.left() + 4.0;
-        const int fontSize = internal::scalePixelSize(10, internal::fontScale(this->font(), QApplication::font()));
+        const int fontSize = internal::scalePixelSize(10, internal::fontScale(this->font(), QApplication::font(), this));
         QFont f = font();
         f.setPixelSize(fontSize);
         f.setBold(true);

@@ -1003,7 +1003,8 @@ void tst_IndustrialSlider::layoutDoesNotMoveWhenAFeedbackComes()
 // font the tallest glyph of the labels is at least 1.5 times taller, and the minimum grows
 void tst_IndustrialSlider::textFollowsTheWidgetFontSize()
 {
-    if (!(internal::effectivePixelSize(QApplication::font()) > 0.0)) {
+    const QWidget atTheTestDpi; // #227: sizes at the logical DPI of a widget
+    if (!(internal::effectivePixelSize(QApplication::font(), &atTheTestDpi) > 0.0)) {
         QFAIL("the application font has no size");
     }
     for (bool vertical : {false, true}) {

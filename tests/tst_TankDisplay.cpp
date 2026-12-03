@@ -1004,7 +1004,8 @@ void tst_TankDisplay::readoutStates()
     QFont font = ReadoutTest::readoutTestFont(&error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     // Twice the size (#51: the readout follows the widget font), so that each dash is several pixels wide
-    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font()))));
+    const QWidget atTheTestDpi; // #227: sizes at the logical DPI of a widget
+    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font(), &atTheTestDpi))));
     const auto box = [](TankDisplay &t) {
         const QRectF pod = layoutOf(t).pod.adjusted(1.5, 1.5, -1.5, -1.5);
         const double dpr = t.grab().devicePixelRatio();

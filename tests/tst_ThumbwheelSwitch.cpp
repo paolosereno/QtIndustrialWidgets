@@ -644,7 +644,8 @@ void tst_ThumbwheelSwitch::everythingInsideFromTheMinimumUp()
 
 void tst_ThumbwheelSwitch::textFollowsTheWidgetFontSize()
 {
-    if (!(internal::effectivePixelSize(QApplication::font()) > 0.0)) {
+    const QWidget atTheTestDpi; // #227: sizes at the logical DPI of a widget
+    if (!(internal::effectivePixelSize(QApplication::font(), &atTheTestDpi) > 0.0)) {
         QFAIL("the application font has no size");
     }
     ThumbwheelSwitch base;

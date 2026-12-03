@@ -9,6 +9,10 @@
 #include <QtCore/QString>
 #include <QtGui/QFont>
 
+QT_BEGIN_NAMESPACE
+class QPaintDevice;
+QT_END_NAMESPACE
+
 namespace QtIndustrialWidgets {
 namespace internal {
 
@@ -16,17 +20,19 @@ namespace internal {
  * \brief Size rule of the widgets whose text sizes come from their geometry (#51, rule (b)).
  *
  * The ratio between the effective pixel sizes (effectivePixelSize(): QFontInfo, so that fonts set
- * with setPixelSize(), whose pointSize() is -1, work too) of the widget font and of the application font. A widget with
- * the application font gets exactly 1.0, so its texts keep their sizes. Non-positive sizes give 1.0.
+ * with setPixelSize(), whose pointSize() is -1, work too) of the widget font and of the application font, both at the
+ * logical DPI of \a device, the widget (#227): a QWidget stores its font at its own DPI, the application font has
+ * none, so measured as they are they would be compared at two DPIs. A widget with the application font gets exactly
+ * 1.0 on any screen, so its texts keep their sizes. Non-positive sizes, or no device, give 1.0.
  */
-double fontScale(const QFont &widgetFont, const QFont &applicationFont);
+double fontScale(const QFont &widgetFont, const QFont &applicationFont, const QPaintDevice *device);
 
 /**
- * \brief Effective pixel size of a font: QFontInfo when a font is resolved, otherwise the requested
- * size (pixelSize(), or pointSizeF() at the logical DPI of the primary screen, 96 without one);
- * -1 when neither is known. Without any installed font (e.g. Windows offscreen CI) QFontInfo gives -1.
+ * \brief Effective pixel size of a font at the logical DPI of \a device: QFontInfo of the font at that DPI when a font
+ * is resolved, otherwise the requested size (pixelSize(), or pointSizeF() at that DPI); -1 when neither is known or
+ * there is no device. Without any installed font (e.g. the configurations without fonts) QFontInfo gives -1.
  */
-double effectivePixelSize(const QFont &font);
+double effectivePixelSize(const QFont &font, const QPaintDevice *device);
 
 /// A geometry-derived pixel size scaled by fontScale(): \a px itself when \a scale is 1.0, otherwise
 /// the nearest integer, at least 1.

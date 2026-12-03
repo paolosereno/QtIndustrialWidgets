@@ -6,10 +6,9 @@
 
 #include <QtGui/QFontInfo>
 #include <QtGui/QFontMetricsF>
-#include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
-#include <QtGui/QScreen>
+#include <QtGui/QPaintDevice>
 
 #include <algorithm>
 #include <cmath>
@@ -98,9 +97,14 @@ TextInkBox measureCenteredTextInk(const QString &text, const QFont &font, double
     return {left / dpr - center.x(), top / dpr - center.y(), (right + 1) / dpr - center.x(), (bottom + 1) / dpr - center.y()};
 }
 
-double effectivePixelSize(const QFont &font)
+double effectivePixelSize(const QFont &font, const QPaintDevice *device)
 {
-    const int resolved = QFontInfo(font).pixelSize();
+    if (!device) {
+        return -1.0;
+    }
+    // #227: the font at the DPI of the device, whatever DPI it carries (none for the application font, so the
+    // primary screen's; that of the widget when it was set, for the widget font)
+    const int resolved = QFontInfo(QFont(font, device)).pixelSize();
     if (resolved > 0) {
         return resolved;
     }
@@ -108,17 +112,15 @@ double effectivePixelSize(const QFont &font)
         return font.pixelSize();
     }
     if (font.pointSizeF() > 0.0) {
-        const QScreen *screen = QGuiApplication::primaryScreen();
-        const double dpi = screen ? screen->logicalDotsPerInchY() : 96.0;
-        return font.pointSizeF() * dpi / 72.0;
+        return font.pointSizeF() * device->logicalDpiY() / 72.0;
     }
     return -1.0;
 }
 
-double fontScale(const QFont &widgetFont, const QFont &applicationFont)
+double fontScale(const QFont &widgetFont, const QFont &applicationFont, const QPaintDevice *device)
 {
-    const double widgetPx = effectivePixelSize(widgetFont);
-    const double applicationPx = effectivePixelSize(applicationFont);
+    const double widgetPx = effectivePixelSize(widgetFont, device);
+    const double applicationPx = effectivePixelSize(applicationFont, device);
     if (!(widgetPx > 0.0) || !(applicationPx > 0.0) || widgetPx == applicationPx) {
         return 1.0;
     }

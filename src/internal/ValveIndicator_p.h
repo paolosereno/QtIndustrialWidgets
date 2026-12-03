@@ -57,7 +57,7 @@ public:
         int minimumPx{0};
     };
 
-    static Fonts fontsFor(const QFont &widgetFont, double logicalDpi);
+    static Fonts fontsFor(const QFont &widgetFont, const QPaintDevice *device);
 
     [[nodiscard]] internal::ValveLayoutInput layoutInput(double w, double h, const Fonts &fonts) const;
 };

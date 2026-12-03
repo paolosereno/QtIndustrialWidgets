@@ -81,6 +81,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [StripChart](docs/widgets.md#stripchart).
 
 ### Fixed
+- **Text sizes no longer depend on the primary screen's DPI** (#227): seven widgets scaled their texts by 1.25 with
+  the application font on a 120-dpi screen beside a 96-dpi primary; the font ratio of rule (b) is now measured at the
+  logical DPI of the widget. See [Widgets](docs/widgets.md#widgets).
 - **`IndustrialKnob`: the readout is centred on its ink** (#226), not on its advance, which holds the letter spacing
   after the last character: with the letter-spaced test font of #226 it was 5 device px off centre. See
   [IndustrialKnob](docs/widgets.md#industrialknob).
