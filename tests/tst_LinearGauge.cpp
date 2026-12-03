@@ -10,6 +10,7 @@
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "ReadoutTestUtils.h"
+#include "ScreenChangeTestUtils.h"
 
 #include <memory>
 #include <QtGui/QFontInfo>
@@ -42,6 +43,8 @@ class tst_LinearGauge : public QObject
 private Q_SLOTS:
     void labelPixelSizeRule();
     void fontScaleFromEffectiveSize();
+    void fontScaleAtTheWidgetDpi_data();
+    void fontScaleAtTheWidgetDpi();
     void sizeHintShowsEveryOtherLabel();
     void textFollowsWidgetFontSize();
     void fontChangeRefreshesCache();
@@ -1413,6 +1416,40 @@ void tst_LinearGauge::fontScaleFromEffectiveSize()
     QCOMPARE(internal::scalePixelSize(9, std::numeric_limits<double>::quiet_NaN()), 9);
     QCOMPARE(internal::scalePointSize(7.5, 1.0), 7.5);
     QCOMPARE(internal::scalePointSize(7.5, 2.0), 15.0);
+}
+
+// #227: the ratio is measured at the logical DPI of the widget, never at the primary screen's. A QWidget stores its
+// font at its DPI (when the font is set, and again on a screen change), while the application font has no device:
+// on a screen of another logical DPI than the primary, the application font must still give 1.0, and a font set by
+// pixel size must give its ratio to the application font at that DPI. The primary screen of the test is at 96 DPI
+void tst_LinearGauge::fontScaleAtTheWidgetDpi_data()
+{
+    QTest::addColumn<int>("dpi");
+    QTest::addRow("DPI 96") << 96;
+    QTest::addRow("DPI 120") << 120;
+    QTest::addRow("DPI 144") << 144;
+}
+
+void tst_LinearGauge::fontScaleAtTheWidgetDpi()
+{
+    QFETCH(int, dpi);
+    const QFont app = QApplication::font();
+    QVERIFY2(app.pointSizeF() > 0.0, "the application font of the test is set in points");
+    // The application font set on a widget of that DPI (stored at the widget's DPI), and inherited by a widget
+    // created before the DPI changed (stored at the DPI of its creation)
+    ScreenChange::FakeScreen<QWidget> set;
+    set.fakeDpi = dpi;
+    QCOMPARE(set.logicalDpiY(), dpi);
+    set.setFont(app);
+    QCOMPARE(internal::fontScale(set.font(), app), 1.0);
+    ScreenChange::FakeScreen<QWidget> inherited;
+    inherited.fakeDpi = dpi;
+    QCOMPARE(internal::fontScale(inherited.font(), app), 1.0);
+    // A font of 12 px against the application font at that DPI (9 pt: 12, 15 and 18 px at 96, 120 and 144 DPI)
+    QFont pixel = app;
+    pixel.setPixelSize(12);
+    const double applicationPx = app.pointSizeF() * dpi / 72.0;
+    QCOMPARE(internal::fontScale(pixel, app), 12.0 / applicationPx);
 }
 
 // #151: a NaN input empties the tube and bulb and hatches them, so the last valid value is never shown
