@@ -29,6 +29,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   readout font goes down to 7 pt, then the minimum grows, as it does for labels that do not fit at 160 px, and
   `sizeHint()` is never below it: −1000 to 1000 kilopascal with 2 decimals needs 173 × 195 at 96 dpi with DejaVu Sans
   9 pt, 0 to 1000000 needs 162 × 183. Check the layouts that hold a knob with a long unit or many digits. See [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`IndustrialKnob`: the texts follow the size of the widget font** (#64): with a font larger than the application
+  font, the labels, the readout, its pod and `minimumSizeHint()` grow; check layouts that hold a knob with a larger font.
+  See [IndustrialKnob](docs/widgets.md#industrialknob).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -79,6 +82,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`StripChart` value axis on a round step** (#208): labels on a 1-2-5 step with the decimals of the step (0–100:
   `0 20 … 100`, was `0 16.7 33.3 …`); `horizontalDivisions` is now a hint, the most divisions. See
   [StripChart](docs/widgets.md#stripchart).
+- **`IndustrialKnob`: the texts follow the size of the widget font** (#64, rule (b) of #51): labels and readout scale
+  with the ratio to the application font, the pod grows with the readout where the labels keep out of it, and
+  `minimumSizeHint()` makes room (default knob, DejaVu Sans 9 pt: 105 × 119 at 1.5×, 114 × 129 at 2×). See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
 
 ### Fixed
 - **Text sizes no longer depend on the primary screen's DPI** (#227): seven widgets scaled their texts by 1.25 with
@@ -94,6 +101,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   drag going, and a later move changed the value of the re-enabled control. See [Controls](docs/widgets.md#controls).
 - **`ThumbwheelSwitch`: a disable clears the pending value and an armed button** (#243), so a release after the
   switch is enabled again no longer makes a step. See [ThumbwheelSwitch](docs/widgets.md#thumbwheelswitch).
+- **`IndustrialKnob`: the static scale is redrawn when the logical DPI alone changes** (#64): the pod, sized from the
+  readout at 7 pt, kept the width of the old DPI (−1000 to 1000 kilopascal, 2 decimals, 400 × 450: 1112 pixels
+  differed from a new knob after a move from 96 to 144 dpi). See [IndustrialKnob](docs/widgets.md#industrialknob).
 - **vcpkg port**: `portfile.cmake` carries the SHA512 of the `v2.8.1` tag archive (the hash exists only after the tag).
 
 ### Tests

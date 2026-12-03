@@ -23,7 +23,7 @@ the complete API is in the class documentation.
 No label shows a negative zero. `IndustrialKnob` in `Discrete` mode labels its positions 1…N.
 
 **Text size and the widget font** (#51, rule (b)), the same for `LinearGauge`, `StripChart`, `AnalysisChart`,
-`ValveIndicator`, `TankDisplay`, `IndustrialSlider` and `ThumbwheelSwitch` (#227): the texts that these widgets size
+`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227) and `IndustrialKnob` (#64): the texts that these widgets size
 from their geometry are scaled by the ratio between the pixel size of the widget font and that of the application
 font. Both are measured at the logical DPI of the widget (#227), so a widget with the application font keeps the sizes
 of its geometry on every screen, including a screen whose logical DPI differs from that of the primary screen, and a
@@ -303,7 +303,9 @@ Rotary knob (`qiw::IndustrialKnob`).
   and last ones are drawn (with the same exception), the widest readout fits the pod at 7 pt, and a third of the
   pointer stays visible beyond the disc of the state mark (read-only and disabled, below). With the pod the labels keep
   out of it and the dial is smaller: the pod and the pointer fix the minimum of the default knob, 86 × 97 to 89 × 101
-  with DejaVu Sans 9 pt at 96 dpi, depending on the platform and the device pixel ratio (80 × 90 without the pod). The height is
+  with DejaVu Sans 9 pt at 96 dpi, depending on the platform and the device pixel ratio (80 × 90 without the pod). With a
+  larger widget font the minimum makes room for the larger texts (#64): 105 × 119 and 114 × 129 for the default knob with
+  that font at 1.5 and 2 times its size (device pixel ratio 1). The height is
   (9 × width + 7) / 8. The search goes down from 160 px; a readout too wide for the pod at 160 px takes it up, to the
   smallest width at which the readout fits and then the labels, and so do labels that do not fit at 160 px, to the
   smallest width above it at which they fit; the search goes up to 4096 px, where it stops with a warning. Each width
@@ -312,11 +314,21 @@ Rotary knob (`qiw::IndustrialKnob`).
   at the lower height and the sides first at the taller one. A larger size is not always better (the labels grow in
   steps), so the search keeps the smallest width from which every larger width up to 160 px fits. `sizeHint()` is
   160 × 180, or `minimumSizeHint()` where that is larger.
+- **Text size** (#64, rule (b) at the top of this page): the label font is 0.12 of the dial radius, at most 11 px,
+  and the readout font at most 11 px; both the factor and the caps are multiplied by the ratio between the widget font
+  and the application font. The floors (7 px for the labels, 7 pt for the readout) are not scaled. With the
+  application font the sizes are those of #226.
 - **Value display** (#159, #226): an opaque pod, 22 px high, 2 px above the bottom edge, 0.65 of the width, at least
   50 px and at most 110 px, or, for a readout wider than that at 7 pt, its ink with 1 logical px on each side and the
-  border. The readout font goes down from 11 px to 7 pt until the widest readout (the ends of the range with the unit,
-  or `POS N`) fits the pod with 1 logical px on each side for the rasterizer (`Compass`, below); below 7 pt the minimum
-  grows instead, so from `minimumSizeHint()` up the number is always drawn. The readout is centred on its ink, measured
+  border. The readout font goes down from 11 px (times the font scale, #64) to 7 pt until the widest readout (the ends
+  of the range with the unit, or `POS N`) fits the pod with 1 logical px on each side for the rasterizer (`Compass`,
+  below); below 7 pt the minimum grows instead, so from `minimumSizeHint()` up the number is always drawn.
+  - **Pod height** (#64): for a readout larger than 11 px (only with a widget font larger than the application font)
+    the pod grows with the line height of the readout font, 22 px times the ratio between that line and the line at
+    11 px. It grows only where the labels still keep out of it at some radius of the dial; elsewhere the readout goes
+    down, to a size whose pod leaves the labels clear, or to 11 px, where the pod is 22 px again. With the application
+    font the pod is always 22 px high. The search of `minimumSizeHint()` applies the same rule, so from the minimum up
+    the labels keep out of the pod, also where the widget is wider than the proportions of the minimum. The readout is centred on its ink, measured
   on a raster once per text: the margins to the left and to the right differ by 2 device px at most, 3 on Windows at a
   fractional device pixel ratio, where the text drawn with full hinting lands 1 device px to the right of where it is
   measured (#274).
