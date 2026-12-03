@@ -21,6 +21,14 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`Compass`: the minimum size is no longer a fixed 110 × 110** (#226). It is `minimumSizeHint()`: 184 px at 96 dpi
   with DejaVu Sans 9 pt, more with a wider font or a higher logical DPI. A `Compass` in a tight layout gets larger:
   check the layouts that hold one. See [PR #275](https://github.com/paolosereno/QtIndustrialWidgets/pull/275).
+- **`IndustrialKnob`: the minimum size of the default knob grows from 80 × 90 to 86 × 97 – 89 × 101** (#226), with
+  DejaVu Sans 9 pt at 96 dpi, by platform and device pixel ratio, so that the pointer stays readable beside the mark of
+  read-only and disabled. A knob forced to 80 × 90 in a layout gets larger: check those layouts. See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`IndustrialKnob`: a wide readout or wide labels make `minimumSizeHint()` and `sizeHint()` larger** (#226). The
+  readout font goes down to 7 pt, then the minimum grows, as it does for labels that do not fit at 160 px, and
+  `sizeHint()` is never below it: −1000 to 1000 kilopascal with 2 decimals needs 173 × 195 at 96 dpi with DejaVu Sans
+  9 pt, 0 to 1000000 needs 162 × 183. Check the layouts that hold a knob with a long unit or many digits. See [IndustrialKnob](docs/widgets.md#industrialknob).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -63,11 +71,22 @@ Behaviour changes that can reach code using the library. The entries below give 
   `TankDisplay` and `IndustrialSlider` write them with `precision` decimals or fewer, more only to keep adjacent labels
   distinct (0–1 at precision 2: `0.00 0.25 … 1.00`, was `0 0.3 0.5 0.8 1`). Labels and minimum sizes can be wider. See
   [Widgets](docs/widgets.md#widgets).
+- **`IndustrialKnob`: the minimum size holds the value pod, the readout and a gap to the ticks** (#226).
+  `minimumSizeHint()` keeps the labels out of the pod and 4 px beyond the ticks, each label at its own radius, and the
+  readout in the pod at 7 pt or more, and a third of the pointer visible beyond the disc of the state mark; the labels
+  move at every size. The default knob goes from 80 × 90 to 86 × 97 – 89 × 101 with DejaVu Sans 9 pt. See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
 - **`StripChart` value axis on a round step** (#208): labels on a 1-2-5 step with the decimals of the step (0–100:
   `0 20 … 100`, was `0 16.7 33.3 …`); `horizontalDivisions` is now a hint, the most divisions. See
   [StripChart](docs/widgets.md#stripchart).
 
 ### Fixed
+- **`IndustrialKnob`: the readout is centred on its ink** (#226), not on its advance, which holds the letter spacing
+  after the last character: with the letter-spaced test font of #226 it was 5 device px off centre. See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`IndustrialKnob`: labels in a letter-spaced font are centred on their box** (#226): the spacing after the last
+  character moved them to the left by half of it, 1.5 to 4.5 device px at 150 %. See
+  [IndustrialKnob](docs/widgets.md#industrialknob).
 - **A drag that a disable interrupts no longer stays running** (#243): on a control without focus, a disable left the
   drag going, and a later move changed the value of the re-enabled control. See [Controls](docs/widgets.md#controls).
 - **`ThumbwheelSwitch`: a disable clears the pending value and an armed button** (#243), so a release after the
