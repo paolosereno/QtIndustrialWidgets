@@ -981,6 +981,8 @@ private Q_SLOTS:
     void podGrowsWithTheReadout();
     void labelsClearWhereWideAndLow_data();
     void labelsClearWhereWideAndLow();
+    void logicalDpiChangeRedrawsTheStaticScale_data();
+    void logicalDpiChangeRedrawsTheStaticScale();
     void applicationFontAtAnotherDpi_data();
     void applicationFontAtAnotherDpi();
     void widgetFontAcrossADpiChange_data();
@@ -1429,6 +1431,37 @@ void tst_IndustrialKnob::labelsClearWhereWideAndLow()
         const QString error = labelPixelsClearOf(knob, layout);
         QVERIFY2(error.isEmpty(), qPrintable(error));
     }
+}
+
+void tst_IndustrialKnob::logicalDpiChangeRedrawsTheStaticScale_data()
+{
+    FontDpi::addScreens();
+}
+
+// #64: the static scale (the pixmap of the ticks, the labels and the pod) depends on the logical DPI: the pod is as wide
+// as the widest readout at 7 pt, which is more pixels at a higher DPI (#226), and the label and readout fonts follow the
+// font scale, measured at that DPI (#227). A knob drawn at 96 DPI and then moved to a screen of another logical DPI, at
+// the same size and device pixel ratio, draws itself as one created there. The application font and a readout wider
+// than the 110 px of the pod at 7 pt, where the pod width depends on the DPI
+void tst_IndustrialKnob::logicalDpiChangeRedrawsTheStaticScale()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    const FontDpi::Case<IndustrialKnob> c{"-1000-1000 kilopascal, 2 decimals", QSize(400, 450), [](IndustrialKnob &k) {
+                                              k.setRange(-1000.0, 1000.0);
+                                              k.setPrecision(2);
+                                              k.setUnit(QStringLiteral("kilopascal"));
+                                          }};
+    std::vector<std::unique_ptr<QWidget>> windows;
+    auto *moved = FontDpi::makeWidget(windows, c, dpr, 96, nullptr);
+    QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+    (void)moved->minimumSizeHint();
+    (void)FontTest::render(*moved);
+    moved->fakeDpi = dpi;
+    QCOMPARE(moved->logicalDpiY(), dpi);
+    moved->repaint();
+    auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, nullptr);
+    FontDpi::compareWidgets(*fresh, *moved, QStringLiteral("%1, drawn at 96 DPI, then at %2").arg(QLatin1String(c.name)).arg(dpi));
 }
 
 // #227, #64: the knob sizes its texts by the ratio of its font to the application font at its own logical DPI
