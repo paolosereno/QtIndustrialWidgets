@@ -3316,6 +3316,19 @@ void tst_StripChart::plotMarginsFollowWidgetFontSize()
     QCOMPARE(300.0 - b.bottom(), 2.0 * (300.0 - a.bottom()));
 }
 
+// A time axis with one channel of samples at explicit times (0 to 10 s) and a fixed time origin, so that the window
+// and the labels do not depend on the clock
+static void timeAxisWithSamples(StripChart &c, StripChart::TimeLabelFormat format)
+{
+    c.setXAxisMode(StripChart::XAxisMode::Time);
+    c.setTimeLabelFormat(format);
+    c.setTimeOrigin(TestDateTime::utc(QDate(2026, 1, 1), QTime(12, 0, 0)));
+    const int channel = c.addChannel(QStringLiteral("Flow"), Qt::cyan);
+    for (int i = 0; i <= 100; ++i) {
+        c.addSample(channel, std::chrono::milliseconds(100 * i), std::sin(i * 0.2) * 40.0 + 50.0);
+    }
+}
+
 // #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
 static std::vector<FontDpi::Case<StripChart>> fontDpiCases()
 {
@@ -3328,6 +3341,20 @@ static std::vector<FontDpi::Case<StripChart>> fontDpiCases()
                  c.addSample(channel, std::chrono::milliseconds(100 * i), std::sin(i * 0.2) * 40.0 + 50.0);
              }
          }},
+        // The time axis (#227): computeTimeTicks() takes a minimum label spacing of 60 px times the font ratio, and the
+        // step is the smallest 1-2-5 step of at least span / floor(P / spacing) that is spacing px wide or more. P is
+        // the plot width, W - 54 px at a ratio of 1.0 (margins 42 + 12), and the span 10 s. A ratio taken at the
+        // primary screen's DPI is 1.25 at 120 DPI and 1.5 at 144 DPI (spacing 75 or 90 px) for a font set at that DPI.
+        // The two widths are those where that changes the step, chosen with the raw step away from a 1-2-5 value, so
+        // that a window of 10 s +- 1 ns (the absolute format, on bucket boundaries) gives the same step:
+        // - W 420, P 366: spacing 60 gives floor(366 / 60) = 6, 10 s / 6 = 1.67 s, step 2 s (73 px); spacing 75 gives
+        //   floor(366 / 75) = 4, 2.5 s, step 5 s; spacing 90 gives 4 too, step 5 s;
+        // - W 744, P 690: spacing 60 gives 11, 0.91 s, step 1 s (69 px); spacing 75 gives 9, 1.11 s, step 2 s;
+        //   spacing 90 gives 7, 1.43 s, step 2 s.
+        {"time, relative, 420 px", QSize(420, 260), [](StripChart &c) { c.setXAxisMode(StripChart::XAxisMode::Time); }},
+        {"time, relative, 744 px", QSize(744, 260), [](StripChart &c) { c.setXAxisMode(StripChart::XAxisMode::Time); }},
+        {"time, absolute, 420 px", QSize(420, 260), [](StripChart &c) { timeAxisWithSamples(c, StripChart::TimeLabelFormat::Absolute); }},
+        {"time, absolute, 744 px", QSize(744, 260), [](StripChart &c) { timeAxisWithSamples(c, StripChart::TimeLabelFormat::Absolute); }},
     };
 }
 
