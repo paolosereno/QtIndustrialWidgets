@@ -15,6 +15,7 @@
 #include "internal/TankDisplayLayout.h"
 #include "internal/TankDisplayTestAccess.h"
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "PixelTestUtils.h"
@@ -41,6 +42,10 @@ class tst_TankDisplay : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void defaults();
     void scaleLabelsFollowThePrecision_data();
     void scaleLabelsFollowThePrecision();
@@ -999,7 +1004,8 @@ void tst_TankDisplay::readoutStates()
     QFont font = ReadoutTest::readoutTestFont(&error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     // Twice the size (#51: the readout follows the widget font), so that each dash is several pixels wide
-    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font()))));
+    const QWidget atTheTestDpi; // #227: sizes at the logical DPI of a widget
+    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font(), &atTheTestDpi))));
     const auto box = [](TankDisplay &t) {
         const QRectF pod = layoutOf(t).pod.adjusted(1.5, 1.5, -1.5, -1.5);
         const double dpr = t.grab().devicePixelRatio();
@@ -1342,6 +1348,48 @@ void tst_TankDisplay::scaleLabelsFollowThePrecision()
     const QStringList drawn = TextRecorder::drawnTexts(w);
     QVERIFY2(TextRecorder::containsRun(drawn, expected),
              qPrintable(QStringLiteral("drawn: %1").arg(drawn.join(QStringLiteral(" | ")))));
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<TankDisplay>> fontDpiCases()
+{
+    return {
+        {"value 42", QSize(200, 300), [](TankDisplay &t) { t.setValue(42.0); }},
+        {"limits, high-high in force", QSize(200, 300), [](TankDisplay &t) { t.setLimits(5.0, 15.0, 85.0, 95.0); t.setValue(97.0); }},
+        {"horizontal cylinder, 0-2.4 m", QSize(300, 200), [](TankDisplay &t) {
+             t.setShape(TankShape::HorizontalCylinder);
+             t.setRange(0.0, 2.4);
+             t.setUnit(QStringLiteral("m"));
+             t.setValue(1.2);
+         }},
+    };
+}
+
+void tst_TankDisplay::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_TankDisplay::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_TankDisplay::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_TankDisplay::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_TankDisplay)

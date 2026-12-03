@@ -22,6 +22,14 @@ the complete API is in the class documentation.
 
 No label shows a negative zero. `IndustrialKnob` in `Discrete` mode labels its positions 1…N.
 
+**Text size and the widget font** (#51, rule (b)), the same for `LinearGauge`, `StripChart`, `AnalysisChart`,
+`ValveIndicator`, `TankDisplay`, `IndustrialSlider` and `ThumbwheelSwitch` (#227): the texts that these widgets size
+from their geometry are scaled by the ratio between the pixel size of the widget font and that of the application
+font. Both are measured at the logical DPI of the widget (#227), so a widget with the application font keeps the sizes
+of its geometry on every screen, including a screen whose logical DPI differs from that of the primary screen, and a
+font set by pixel size is compared with the application font at that DPI. Family, weight and style always come from
+the widget font.
+
 **Readout of the value states** (#151), the same for `RadialGauge`, `LinearGauge` and `CircularBargraph` (#167):
 - an invalid (NaN) input reads `---`;
 - an input outside the range reads the input itself, or `>max` / `<min` for ±Inf, after a triangle pointing up or

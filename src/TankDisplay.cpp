@@ -194,9 +194,9 @@ QStringList TankDisplayPrivate::majorLabelTexts() const
     return internal::scaleLabelTexts(values, m_precision);
 }
 
-TankDisplayPrivate::Fonts TankDisplayPrivate::fontsFor(const QFont &widgetFont, double logicalDpi)
+TankDisplayPrivate::Fonts TankDisplayPrivate::fontsFor(const QFont &widgetFont, const QPaintDevice *device)
 {
-    return internal::panelFonts(widgetFont, logicalDpi, kLabelPx, kReadoutPx);
+    return internal::panelFonts(widgetFont, device, kLabelPx, kReadoutPx);
 }
 
 internal::TankLayoutInput TankDisplayPrivate::layoutInput(double w, double h, const Fonts &fonts) const
@@ -284,7 +284,7 @@ QSize TankDisplay::minimumSizeHint() const
 {
     const double dpi = logicalDpiY();
     d_ptr->m_minimumDpi = dpi;
-    const TankDisplayPrivate::Fonts fonts = TankDisplayPrivate::fontsFor(font(), dpi);
+    const TankDisplayPrivate::Fonts fonts = TankDisplayPrivate::fontsFor(font(), this);
     const QSizeF s = internal::minimumTankSize(d_ptr->layoutInput(0.0, 0.0, fonts));
     return QSize(static_cast<int>(s.width()), static_cast<int>(s.height()));
 }
@@ -504,7 +504,7 @@ void TankDisplay::paintEvent(QPaintEvent *)
         updateGeometry();
     }
 
-    const TankDisplayPrivate::Fonts fonts = TankDisplayPrivate::fontsFor(font(), logicalDpiY());
+    const TankDisplayPrivate::Fonts fonts = TankDisplayPrivate::fontsFor(font(), this);
     const internal::TankLayoutInput in = d_ptr->layoutInput(width(), height(), fonts);
     const internal::TankLayout layout = internal::layoutTank(in);
     d_ptr->m_lastLayout = layout;

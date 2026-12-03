@@ -13,6 +13,7 @@
 #include "internal/ValveIndicatorLayout.h"
 #include "internal/ValveIndicatorTestAccess.h"
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "PixelTestUtils.h"
@@ -39,6 +40,10 @@ class tst_ValveIndicator : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void defaults();
     void statusAndOpeningAreIndependent();
     void openingStateAndRawOpening();
@@ -711,7 +716,8 @@ void tst_ValveIndicator::readoutStates()
     QFont font = ReadoutTest::readoutTestFont(&error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     // Twice the size (#51: the readout follows the widget font), so that each dash is several pixels wide
-    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font()))));
+    const QWidget atTheTestDpi; // #227: sizes at the logical DPI of a widget
+    font.setPixelSize(static_cast<int>(std::lround(2.0 * internal::effectivePixelSize(QApplication::font(), &atTheTestDpi))));
     const auto box = [](ValveIndicator &v) {
         const QRectF pod = layoutOf(v).pod.adjusted(1.5, 1.5, -1.5, -1.5);
         const double dpr = v.grab().devicePixelRatio();
@@ -989,6 +995,53 @@ void tst_ValveIndicator::nonFiniteInput()
     v.setOpening(1e308);
     QCOMPARE(v.opening(), 100.0);
     QCOMPARE(v.openingState(), ValueState::Overrange);
+}
+
+// #227: the font ratio of rule (b) at the logical DPI of the widget (tests/FontDpiTestUtils.h)
+static std::vector<FontDpi::Case<ValveIndicator>> fontDpiCases()
+{
+    return {
+        {"default", QSize(160, 160), [](ValveIndicator &) {}},
+        {"control valve, 42 %", QSize(160, 160), [](ValveIndicator &v) {
+             v.setValveType(ValveType::Control);
+             v.setStatus(ValveIndicator::ValveStatus::Open);
+             v.setOpening(42.0);
+         }},
+        {"vertical ball valve, fault", QSize(120, 200), [](ValveIndicator &v) {
+             v.setValveType(ValveType::Ball);
+             v.setOrientation(Qt::Vertical);
+             v.setOpeningVisible(true);
+             v.setStatus(ValveIndicator::ValveStatus::Fault);
+             v.setOpening(30.0);
+         }},
+    };
+}
+
+void tst_ValveIndicator::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: on a screen of another logical DPI than the primary, the application font set on the widget, or set as the
+// pixel size it has at that DPI, draws and sizes it as the inherited application font
+void tst_ValveIndicator::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_ValveIndicator::widgetFontAcrossADpiChange_data()
+{
+    FontDpi::addScreens();
+}
+
+// #227: another font given before a change of logical DPI draws and sizes the widget as that font given after it
+void tst_ValveIndicator::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
 }
 
 QTEST_MAIN(tst_ValveIndicator)

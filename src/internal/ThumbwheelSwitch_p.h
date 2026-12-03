@@ -121,7 +121,7 @@ public:
 
     // Fonts of a widget font at a logical DPI: label = the unit and the tags, readout = the digits
     using Fonts = internal::PanelFonts;
-    static Fonts fontsFor(const QFont &widgetFont, double logicalDpi);
+    static Fonts fontsFor(const QFont &widgetFont, const QPaintDevice *device);
     /// \a disabled: the switch is disabled (#243), so the status line holds the ⊘, as it holds the padlock in read-only
     [[nodiscard]] internal::ThumbwheelLayoutInput layoutInput(double w, double h, const Fonts &fonts, bool disabled) const;
     /// The text of the status line while a value is pending: "SET?  now " and the applied value with its unit
