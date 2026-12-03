@@ -1246,6 +1246,7 @@ void IndustrialKnob::renderStaticScale(const QSize &targetSize)
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
 
+    d_ptr->m_cacheDpi = logicalDpiY();
     const IndustrialKnobPrivate::ScaleLayout &layout = d_ptr->scaleFor(targetSize, font(), dpr, logicalDpiY());
     const internal::KnobScaleGeometry &scale = layout.geometry;
     const QPointF center(scale.centerX, scale.centerY);
@@ -1378,7 +1379,9 @@ void IndustrialKnob::paintEvent(QPaintEvent *)
         d_ptr->minimumSizeChanged(this);
     }
 
-    if (d_ptr->m_cacheDirty || d_ptr->m_cachePixmap.size() != (QSizeF(size()) * devicePixelRatioF()).toSize()) {
+    // #64: the cache follows the logical DPI, which can change alone (the width of the pod comes from the readout at 7 pt)
+    if (d_ptr->m_cacheDirty || d_ptr->m_cachePixmap.size() != (QSizeF(size()) * devicePixelRatioF()).toSize()
+        || d_ptr->m_cacheDpi != logicalDpiY()) {
         renderStaticScale(size());
     }
 

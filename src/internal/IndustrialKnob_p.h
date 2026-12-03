@@ -67,6 +67,7 @@ public:
 
     QPixmap m_cachePixmap;
     bool m_cacheDirty{true};
+    int m_cacheDpi{0}; // #64: the logical DPI the cache was drawn at (the pod is as wide as the readout at 7 pt)
 
     double m_pageStep{0.0};      // pageStep() once set; until then 5 x m_step (#182)
     bool m_pageStepSet{false};
