@@ -170,6 +170,15 @@
     },
     {
       "test": "tst_IndustrialKnob",
+      "function": "readoutPixelsInsideThePod",
+      "data": "-1000-1000 bar, 2 decimals, (1\\.5x|2x) font, minimum \\+ 20x23",
+      "configurations": [
+        "linux qt6.2 ci 1"
+      ],
+      "reason": "#64: Qt 6.2 measures \"-1000.00 bar\" in bold DejaVu Sans at 12 px 85 px wide with tightBoundingRect() and draws it 87 to 88 px wide (Qt 6.4.2: 87 px, the same ink), so the readout fitted on that measure leaves the pod border by 1 device px; skipped only where the ink is wider than the measure (docs/widgets.md, known limitation); approved by the maintainer for Qt 6.2.x only"
+    },
+    {
+      "test": "tst_IndustrialKnob",
       "function": "labelInkCentredDespiteTheLetterSpacing",
       "data": ".*",
       "configurations": [

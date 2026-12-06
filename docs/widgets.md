@@ -346,6 +346,12 @@ Rotary knob (`qiw::IndustrialKnob`).
   (measured with Qt 6.2.4; Qt 6.4.2 counts it). With a letter-spaced font on Qt 6.2 the knob measures its labels and
   its readout narrower than they are drawn: the labels can reach each other, the ticks or the pod, and the readout
   can leave the pod. A font without letter spacing is not affected.
+- **Known limitation, bold readout with Qt 6.2** (#64): Qt 6.2 can also measure a bold text narrower with
+  `QFontMetricsF::tightBoundingRect()` than it draws it, without letter spacing: `-1000.00 bar` in bold DejaVu Sans at
+  12 px measures 85 px and draws 87 to 88 px (Qt 6.4.2 measures 87 px; the ink is the same). The readout is fitted on
+  that measure, so with Qt 6.2 it can leave the pod border by 1 device px, as for −1000 to 1000 bar with 2 decimals and
+  a widget font 1.5 or 2 times the application font, 20 × 23 px above `minimumSizeHint()`. Qt 6.3 and later are not
+  affected.
 - **Input** (the [rules for controls](#controls), #182): relative mouse drag, the keys arrows (`step`), PageUp/PageDown
   (`pageStep`, 5 × `step` until it is set), Home/End, and the mouse wheel when it is enabled (`wheelEnabled`, off by
   default; only with focus).

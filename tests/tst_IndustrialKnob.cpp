@@ -521,6 +521,12 @@ bool metricsWithoutLetterSpacing()
 }
 const char kQt62LetterSpacingSkip[] =
     "Qt 6.2 leaves the letter spacing out of boundingRect() and tightBoundingRect() (#226, docs/widgets.md)";
+// #64: Qt 6.2 measures some texts of a bold font narrower with tightBoundingRect() than it draws them, also without
+// letter spacing: "-1000.00 bar" in bold DejaVu Sans at 12 px, 85 px against 87 to 88 px of ink (Qt 6.4.2: 87 px, the
+// ink the same). The readout is fitted on tightBoundingRect(), so where that leaves too little room it is drawn out of
+// the pod border (docs/widgets.md, known limitation; approved by the maintainer for Qt 6.2.x only)
+const char kQt62TightBoundsSkip[] =
+    "Qt 6.2 measures this readout narrower with tightBoundingRect() than it draws it (#64, docs/widgets.md)";
 
 // #226: whether \a font has the glyphs of \a texts. Where no font is installed (or the font lacks them) Qt draws each
 // missing glyph as a box, whose antialiased edges and metrics (no letter spacing, as Qt 6.2) are not those of text:
@@ -3008,6 +3014,17 @@ void tst_IndustrialKnob::readoutPixelsInsideThePod()
         }
         const QString where = QStringLiteral("%1x%2, value %3: ").arg(knob.width()).arg(knob.height()).arg(value);
         QVERIFY2(!ink.isEmpty(), qPrintable(where + QStringLiteral("no readout ink")));
+        // #64: with Qt 6.2 only, a readout out of the border whose ink is wider than the widest readout measured by
+        // tightBoundingRect(), the measure the knob fits it on: the limitation of Qt 6.2 above. With Qt 6.3 and later
+        // the check always applies
+        if (outside != 0 && glyphs && metricsWithoutLetterSpacing()) {
+            const QFontMetricsF fm(readoutFontOf(knob, layout.readoutPixelSize));
+            double measured = 0.0;
+            for (const QString &text : widestReadoutCandidates(knob)) {
+                measured = std::max(measured, fm.tightBoundingRect(text).width());
+            }
+            if (measured < ink.width() / dpr) QIW_SKIP(kQt62TightBoundsSkip);
+        }
         QVERIFY2(outside == 0,
                  qPrintable(where + QStringLiteral("%1 readout pixels outside the pod border: ink x %2-%3, y %4-%5 device "
                                                    "px, inside of the border x %6-%7, y %8-%9")
