@@ -388,6 +388,8 @@ private Q_SLOTS:
     void scaleLabelsKeepOffTheScale();
     void textsKeepClearFromTheMinimumUp_data();
     void textsKeepClearFromTheMinimumUp();
+    void scaleLabelsKeepOffThePivot_data();
+    void scaleLabelsKeepOffThePivot();
     void minimumIsWhereThePaintedEndsStart_data();
     void minimumIsWhereThePaintedEndsStart();
     void scaleLabelsFollowThePrecision_data();
@@ -1987,6 +1989,54 @@ void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
         QVERIFY2(valueOnScale.count == 0, qPrintable(where + describeShared("value on the scale, unit or pod border", valueOnScale)));
         const int onEdge = inkOnTheEdge(ink, ink.labels) + inkOnTheEdge(ink, ink.readout);
         QVERIFY2(onEdge == 0, qPrintable(where + QStringLiteral("%1 text pixels on the edge of the widget").arg(onEdge)));
+    }
+}
+
+void tst_RadialGauge::scaleLabelsKeepOffThePivot_data()
+{
+    addScaleColumns();
+    addScaleRows();
+}
+
+// #290: once the labels move inward to keep off the ticks, a label could reach the pivot cap, which paintEvent() draws
+// over it. From minimumSizeHint() up (every side to sizeHint(), then every 10 px up to 400 px), the box of every label
+// drawn (test hook) keeps podLabelMargin() from the pivot: a circle of max(4 px, 0.11 r), with half of its 1.2 px pen.
+// The pixels of the pivot are checked by scaleLabelsKeepOffTheScale (bezelColor)
+void tst_RadialGauge::scaleLabelsKeepOffThePivot()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(unit);
+    const int hint = gauge.minimumSizeHint().width();
+    std::vector<int> sides;
+    for (int side = hint; side <= gauge.sizeHint().width(); ++side) sides.push_back(side);
+    for (int side = gauge.sizeHint().width() + 10; side <= 400; side += 10) sides.push_back(side);
+    for (const int side : sides) {
+        gauge.resize(side, side);
+        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+        const double radius = side * 0.5 - 4.0;
+        const double keepOut = std::max(4.0, radius * 0.11) + 0.6 + std::max(2.0, radius * 0.02);
+        const double centre = side * 0.5;
+        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+            const std::vector<int> &hidden = layout.pod.hiddenLabels;
+            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
+            const internal::LayoutRect &box = layout.labelRects[slot];
+            const double dx = std::max({box.x - centre, 0.0, centre - box.right()});
+            const double dy = std::max({box.y - centre, 0.0, centre - box.bottom()});
+            const double distance = std::hypot(dx, dy);
+            QVERIFY2(distance >= keepOut - 1e-9,
+                     qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" %4 px from the centre, the pivot with "
+                                               "its margin reaches %5 px")
+                                    .arg(side).arg(hint)
+                                    .arg(layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])])
+                                    .arg(distance).arg(keepOut)));
+        }
     }
 }
 
