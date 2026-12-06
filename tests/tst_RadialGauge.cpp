@@ -1603,7 +1603,15 @@ void tst_RadialGauge::displayNeverCutsALabel_data()
 }
 
 // #43, #60(a): the value has precedence over the labels, but a label is never cut: with the display shown each
-// one is either whole or not drawn at all, at every size, also below minimumSizeHint()
+// one is either whole or not drawn at all, at every size, also below minimumSizeHint().
+// #290: the labels and their state (drawn, or hidden by the display) come from the layout the gauge draws (test hook),
+// and the ink of a label is told apart from that of the others. The CI probe of #290 (run 47645091768) measured two
+// ways in which the test of the label boxes alone saw a cut that the gauge did not draw: (1) an antialiased pixel
+// whose colour differs between two text colours by one step but whose magenta render is the background
+// (Windows DPR 1, "100000" at 100 px; macOS DPR 2, "-1000" at 90 px): the hidden label left it "kept"; (2) the box
+// of a label, 1 px wider than its text, held ink of the next labels (Windows DPR 1.25, "10" and "90" at 90 px), one
+// hidden and one drawn. So a pixel is ink of a label only if its render differs from the gauge drawn without labels,
+// and only if it lies within 2 logical px of that label's box and of no other
 void tst_RadialGauge::displayNeverCutsALabel()
 {
     QFETCH(int, side);
@@ -1621,15 +1629,39 @@ void tst_RadialGauge::displayNeverCutsALabel()
     gauge.setValue(minimum + 0.5 * (maximum - minimum));
 
     gauge.setDigitalDisplayVisible(false);
+    gauge.setTextColor(QColor(0, 0, 0, 0));
+    const QImage background = renderGauge(gauge);
     const LabelInkRender hidden = labelInk(gauge);
+    const RadialGaugePrivate::ScaleLayout withoutDisplay = internal::RadialGaugeTestAccess::layout(gauge);
     gauge.setDigitalDisplayVisible(true);
     const LabelInkRender shown = labelInk(gauge);
-    const int ticks = gauge.majorTicks();
-    for (int i = 0; i <= ticks; ++i) {
-        const double value = minimum + (maximum - minimum) * i / ticks;
-        const KeptInk ink = keptInk(hidden, shown, labelBox(gauge, value));
+    const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+    // The display hides labels, it does not change which ones the scale draws
+    QCOMPARE(layout.labels.drawn, withoutDisplay.labels.drawn);
+
+    const double dpr = gauge.devicePixelRatioF();
+    std::vector<QRectF> zones;
+    for (const internal::LayoutRect &box : layout.labelRects) {
+        zones.emplace_back((box.x - 2.0) * dpr, (box.y - 2.0) * dpr, (box.w + 4.0) * dpr, (box.h + 4.0) * dpr);
+    }
+    for (size_t slot = 0; slot < zones.size(); ++slot) {
+        KeptInk ink;
+        for (const QPoint &p : hidden.ink) {
+            const QPointF centre = QPointF(p) + QPointF(0.5, 0.5);
+            if (!zones[slot].contains(centre) || hidden.image.pixel(p) == background.pixel(p)) continue;
+            bool other = false;
+            for (size_t k = 0; k < zones.size() && !other; ++k) other = k != slot && zones[k].contains(centre);
+            if (other) continue;
+            ++ink.total;
+            ink.kept += hidden.image.pixel(p) == shown.image.pixel(p) ? 1 : 0;
+        }
+        const bool hiddenByDisplay = std::find(layout.pod.hiddenLabels.begin(), layout.pod.hiddenLabels.end(),
+                                               static_cast<int>(slot)) != layout.pod.hiddenLabels.end();
         QVERIFY2(ink.kept == 0 || ink.kept == ink.total,
-                 qPrintable(QStringLiteral("label %1 cut: %2 of %3 pixels").arg(value).arg(ink.kept).arg(ink.total)));
+                 qPrintable(QStringLiteral("label %1 (%2) cut: %3 of %4 pixels")
+                                .arg(shownLabelText(layout, slot), hiddenByDisplay ? QStringLiteral("hidden")
+                                                                                   : QStringLiteral("drawn"))
+                                .arg(ink.kept).arg(ink.total)));
     }
 }
 
