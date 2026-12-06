@@ -354,12 +354,14 @@ bool layoutKeepsTheEnds(const RadialGaugePrivate::ScaleLayout &layout, int major
 
 // #60, #290: a span angle that decides the minimum of the default gauge. At the side of the default minimum (270
 // degrees), the layout drawn with that span (test hook) does not keep both ends of the scale, so the minimum with that
-// span is larger: from its minimum up every side keeps them. 0 when no candidate does
+// span is larger: from its minimum up every side keeps them. The first of 30, 40, ..., 350 degrees that does, since
+// which one does depends on the font (without installed fonts, the boxes drawn for the glyphs are wider than digits);
+// 0 when none does
 double spanThatDecidesTheMinimum()
 {
     RadialGauge reference;
     const int side = reference.minimumSizeHint().width();
-    for (const double span : {240.0, 300.0, 200.0, 330.0, 180.0, 220.0, 260.0, 280.0}) {
+    for (double span = 30.0; span <= 350.0; span += 10.0) {
         RadialGauge gauge;
         gauge.setSpanAngle(span);
         gauge.resize(gauge.sizeHint());
@@ -1517,6 +1519,11 @@ void tst_RadialGauge::minimumTableNotKeptAcrossComputations_data()
 void tst_RadialGauge::minimumTableNotKeptAcrossComputations()
 {
     QFETCH(bool, family);
+    // #290: the first minimum before the test font is loaded. Without installed fonts the application font falls back
+    // to the test font once it is loaded, and a minimum decided by the digits of the labels is then that of the other
+    // family as well
+    RadialGauge gauge;
+    const QSize first = gauge.minimumSizeHint();
     QFont other = TextMetricsTest::spacedFont(QApplication::font());
     if (family) {
         QString error;
@@ -1524,8 +1531,6 @@ void tst_RadialGauge::minimumTableNotKeptAcrossComputations()
         QVERIFY2(error.isEmpty(), qPrintable(error));
         qInfo("other family: %s", qPrintable(QFontInfo(other).family()));
     }
-    RadialGauge gauge;
-    const QSize first = gauge.minimumSizeHint();
     gauge.setFont(other);
     const QSize second = gauge.minimumSizeHint();
     RadialGauge reference;
@@ -1617,8 +1622,9 @@ void tst_RadialGauge::valueFontNeverBelow7pt()
 // -100000 to 100000 with 14 major ticks, every other label is drawn (0, 2, ..., 12; the last one
 // lies on the first): the same labels as with 7 major ticks. The label under the pod (index 7, "0")
 // is not drawn, so the pod and the value must be exactly those of the 7-tick gauge. (Before #64: 10 and 5 ticks.
-// The labels now keep off the ticks, nearer the centre, and with 10 ticks all of them have room; the selection is
-// checked through the test hook)
+// The labels now keep off the ticks, nearer the centre, and with 10 ticks all of them have room.) The selection
+// depends on the size of the label font, which grows in steps with the side, and on the font: the gauges are compared
+// at the first side from 300 px down to 200 px at which the 14-tick gauge draws every other label (test hook)
 void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
 {
     auto make = [](int majorTicks) {
@@ -1641,7 +1647,13 @@ void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
     auto fourteen = make(14);
     auto seven = make(7);
     const std::vector<int> everyOther{0, 2, 4, 6, 8, 10, 12};
+    int side = 300;
+    while (side > 200 && internal::RadialGaugeTestAccess::layout(*fourteen).labels.drawn != everyOther) {
+        --side;
+        fourteen->resize(side, side);
+    }
     QCOMPARE(internal::RadialGaugeTestAccess::layout(*fourteen).labels.drawn, everyOther);
+    seven->resize(side, side);
     const QVector<QPoint> fourteenLabels = labelPixels(*fourteen);
     QVERIFY(fourteenLabels.size() > 100);
     QVERIFY2(fourteenLabels == labelPixels(*seven), "the 14-tick gauge does not draw the labels of the 7-tick gauge");
