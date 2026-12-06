@@ -677,6 +677,7 @@ void RadialGauge::renderStaticScale(const QSize &targetSize)
     // Major ticks; labels and digital display as laid out by scaleLayout()
     const RadialGaugePrivate::ScaleLayout scale = d_ptr->scaleLayout(w, h, this->font(), logicalDpiY());
     const internal::PodLayout &layout = scale.pod;
+    d_ptr->m_lastLayout = scale;
 
     QPen majorPen(d_ptr->m_scaleColor, std::max(1.8, radius * 0.022), Qt::SolidLine, Qt::RoundCap);
     painter.setPen(majorPen);

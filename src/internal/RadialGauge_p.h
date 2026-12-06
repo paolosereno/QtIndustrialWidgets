@@ -112,6 +112,8 @@ public:
                             MinimumMetrics *metrics) const;
     int computeMinimumSide(int ceiling, const QFont &widgetFont, double logicalDpi) const;
 
+    ScaleLayout m_lastLayout; // #290: the layout of the last static scale drawn (RadialGaugeTestAccess)
+
     // RadialGaugeTestAccess (#184): the reference that measures every text each time, as before the tables, and the
     // real measures of each table in the last computation of minimumSizeHint() (bold, plain)
     bool m_minimumWithoutTable{false};
