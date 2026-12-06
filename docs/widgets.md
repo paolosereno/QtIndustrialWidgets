@@ -221,6 +221,15 @@ Circular gauge for speed, pressure, temperature and similar values (`qiw::Radial
   them. From that size up, the state indicator is drawn at 7 pt or more clear of the scale, and the first and last
   labels are drawn (on a span where they lie on each other, the first one). It is never below 90 × 90 and never above
   `sizeHint()`; the widest scales may not keep both ends even there.
+- **Scale labels off the ticks and the pivot** (#290): each label is centred at the label radius, or nearer the centre
+  where the farthest corner of its box would come closer to the ticks than the gap max(2 px, 2 % of the dial radius),
+  the margin the digital display keeps from the labels and the scale. The corner is measured against the circle of the
+  inner end of the major ticks with their round cap, so a wide label keeps the gap from every tick, not only from the
+  one at its angle. `minimumSizeHint()` also requires every label drawn to keep that gap from the ticks (a label too
+  wide even at the centre fails it) and from the pivot cap with its outline, which a label pulled inward could reach.
+  Below the minimum a label can come nearer than the gap. The labels move inward near the minimum and meet the display
+  sooner, so the minimum is larger than before #290: the default gauge goes from 98 to 125 px with DejaVu Sans 9 pt at
+  96 dpi. #289 is about bringing it down.
 - **Rendering**: the static scale is cached in a pixmap and rebuilt on geometry or appearance changes; a value change
   redraws the needle and the display.
 - **Value state** (#151): `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid` (the
