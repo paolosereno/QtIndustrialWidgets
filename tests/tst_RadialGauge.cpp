@@ -390,6 +390,8 @@ private Q_SLOTS:
     void scaleLabelsKeepOffTheScale();
     void textsKeepClearFromTheMinimumUp_data();
     void textsKeepClearFromTheMinimumUp();
+    void scaleLabelsKeepOffTheTicks_data();
+    void scaleLabelsKeepOffTheTicks();
     void scaleLabelsKeepOffThePivot_data();
     void scaleLabelsKeepOffThePivot();
     void minimumIsWhereThePaintedEndsStart_data();
@@ -2001,6 +2003,57 @@ void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
         QVERIFY2(valueOnScale.count == 0, qPrintable(where + describeShared("value on the scale, unit or pod border", valueOnScale)));
         const int onEdge = inkOnTheEdge(ink, ink.labels) + inkOnTheEdge(ink, ink.readout);
         QVERIFY2(onEdge == 0, qPrintable(where + QStringLiteral("%1 text pixels on the edge of the widget").arg(onEdge)));
+    }
+}
+
+void tst_RadialGauge::scaleLabelsKeepOffTheTicks_data()
+{
+    addScaleColumns();
+    addScaleRows();
+}
+
+// #290: the box of every label drawn (test hook), from minimumSizeHint() up (every side to sizeHint(), then every
+// 10 px up to 400 px), has its farthest corner podLabelMargin() inside the circle of the inner end of the major ticks
+// with their round cap, computed here from the dial geometry. Unlike the pixels of scaleLabelsKeepOffTheScale, it
+// holds where no font is installed and the glyphs are drawn as boxes
+void tst_RadialGauge::scaleLabelsKeepOffTheTicks()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(unit);
+    const int hint = gauge.minimumSizeHint().width();
+    std::vector<int> sides;
+    for (int side = hint; side <= gauge.sizeHint().width(); ++side) sides.push_back(side);
+    for (int side = gauge.sizeHint().width() + 10; side <= 400; side += 10) sides.push_back(side);
+    for (const int side : sides) {
+        gauge.resize(side, side);
+        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+        const double radius = side * 0.5 - 4.0;
+        const double arcRadius = radius * 0.82;
+        const double tickOuter = arcRadius - std::max(3.0, radius * 0.055) * 0.6;
+        const double majorTickInner = tickOuter - radius * 0.09;
+        const double clear = majorTickInner - std::max(1.8, radius * 0.022) * 0.5 - std::max(2.0, radius * 0.02);
+        const double centre = side * 0.5;
+        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+            const std::vector<int> &hidden = layout.pod.hiddenLabels;
+            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
+            const internal::LayoutRect &box = layout.labelRects[slot];
+            const double dx = std::max(std::abs(box.x - centre), std::abs(box.right() - centre));
+            const double dy = std::max(std::abs(box.y - centre), std::abs(box.bottom() - centre));
+            const double corner = std::hypot(dx, dy);
+            QVERIFY2(corner <= clear + 1e-9,
+                     qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" has a corner %4 px from the centre, "
+                                               "the ticks with the gap begin at %5 px")
+                                    .arg(side).arg(hint)
+                                    .arg(layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])])
+                                    .arg(corner).arg(clear)));
+        }
     }
 }
 
