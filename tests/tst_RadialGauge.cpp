@@ -9,6 +9,7 @@
 #include "FontTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "LabelInkTestUtils.h"
+#include "ValueStateTestUtils.h"
 
 #include <memory>
 #include <QtGui/QFontMetricsF>
@@ -374,6 +375,44 @@ double spanThatDecidesTheMinimum()
         }
     }
     return 0.0;
+}
+
+// #290: calls \a check(side, minimum, layout, slot) for every label drawn and not hidden by the display (test hook)
+// of the gauge of the current row of addScaleColumns() (300 px, display shown), at every side from minimumSizeHint()
+// to sizeHint(), then every 10 px up to 400 px; it stops at the first failure
+template <typename Check>
+void checkShownLabelsFromTheMinimumUp(Check check)
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(unit);
+    const int hint = gauge.minimumSizeHint().width();
+    const int ceiling = gauge.sizeHint().width();
+    std::vector<int> sides;
+    for (int side = hint; side <= ceiling; ++side) sides.push_back(side);
+    for (int side = ceiling + 10; side <= 400; side += 10) sides.push_back(side);
+    for (const int side : sides) {
+        gauge.resize(side, side);
+        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+        const std::vector<int> &hidden = layout.pod.hiddenLabels;
+        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
+            check(side, hint, layout, slot);
+            if (QTest::currentTestFailed()) return;
+        }
+    }
+}
+
+// The text of the label in \a slot of layout.labelRects
+QString shownLabelText(const RadialGaugePrivate::ScaleLayout &layout, size_t slot)
+{
+    return layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])];
 }
 
 } // namespace
@@ -1812,6 +1851,27 @@ const ClearCase kClearCases[] = {
      }},
 };
 
+struct ClearCaseSizes {
+    int hint{0};              // minimumSizeHint()
+    int ceiling{0};           // sizeHint()
+    bool lastRequired{false}; // The last label is drawn at sizeHint() (it does not lie on the first)
+};
+
+// #290: \a gauge configured as kClearCases[caseIndex], its minimum and preferred sides, and whether its last label
+// is required (drawn at the preferred size, test hook)
+ClearCaseSizes configureClearCase(RadialGauge &gauge, int caseIndex)
+{
+    kClearCases[caseIndex].configure(gauge);
+    ClearCaseSizes out;
+    out.hint = gauge.minimumSizeHint().width();
+    out.ceiling = gauge.sizeHint().width();
+    gauge.resize(out.ceiling, out.ceiling);
+    const RadialGaugePrivate::ScaleLayout preferred = internal::RadialGaugeTestAccess::layout(gauge);
+    out.lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
+                       != preferred.labels.drawn.end();
+    return out;
+}
+
 // Ink of what a gauge draws, in device pixels, told apart by colour: each set holds the pixels that change when only
 // its colours change. The needle is transparent, the thresholds above the range (the readout in readoutColor, the band
 // in normalColor over the whole arc), the value at the maximum (the widest readout)
@@ -1972,13 +2032,10 @@ void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
 {
     QFETCH(int, caseIndex);
     RadialGauge gauge;
-    kClearCases[caseIndex].configure(gauge);
-    const int hint = gauge.minimumSizeHint().width();
-    const int ceiling = gauge.sizeHint().width();
-    gauge.resize(ceiling, ceiling);
-    const RadialGaugePrivate::ScaleLayout preferred = internal::RadialGaugeTestAccess::layout(gauge);
-    const bool lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
-                              != preferred.labels.drawn.end();
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const int hint = c.hint;
+    const int ceiling = c.ceiling;
+    const bool lastRequired = c.lastRequired;
     std::vector<QSize> sizes;
     for (int side = hint; side <= hint + 15; ++side) sizes.emplace_back(side, side);
     for (int side = hint + 20; side <= 400; side += 20) sizes.emplace_back(side, side);
@@ -2018,43 +2075,22 @@ void tst_RadialGauge::scaleLabelsKeepOffTheTicks_data()
 // holds where no font is installed and the glyphs are drawn as boxes
 void tst_RadialGauge::scaleLabelsKeepOffTheTicks()
 {
-    QFETCH(double, minimum);
-    QFETCH(double, maximum);
-    QFETCH(int, precision);
-    QFETCH(double, startAngle);
-    QFETCH(double, spanAngle);
-    QFETCH(QString, unit);
-    RadialGauge gauge;
-    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
-    gauge.setUnit(unit);
-    const int hint = gauge.minimumSizeHint().width();
-    std::vector<int> sides;
-    for (int side = hint; side <= gauge.sizeHint().width(); ++side) sides.push_back(side);
-    for (int side = gauge.sizeHint().width() + 10; side <= 400; side += 10) sides.push_back(side);
-    for (const int side : sides) {
-        gauge.resize(side, side);
-        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+    checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
         const double radius = side * 0.5 - 4.0;
         const double arcRadius = radius * 0.82;
         const double tickOuter = arcRadius - std::max(3.0, radius * 0.055) * 0.6;
         const double majorTickInner = tickOuter - radius * 0.09;
         const double clear = majorTickInner - std::max(1.8, radius * 0.022) * 0.5 - std::max(2.0, radius * 0.02);
         const double centre = side * 0.5;
-        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
-            const std::vector<int> &hidden = layout.pod.hiddenLabels;
-            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
-            const internal::LayoutRect &box = layout.labelRects[slot];
-            const double dx = std::max(std::abs(box.x - centre), std::abs(box.right() - centre));
-            const double dy = std::max(std::abs(box.y - centre), std::abs(box.bottom() - centre));
-            const double corner = std::hypot(dx, dy);
-            QVERIFY2(corner <= clear + 1e-9,
-                     qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" has a corner %4 px from the centre, "
-                                               "the ticks with the gap begin at %5 px")
-                                    .arg(side).arg(hint)
-                                    .arg(layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])])
-                                    .arg(corner).arg(clear)));
-        }
-    }
+        const internal::LayoutRect &box = layout.labelRects[slot];
+        const double dx = std::max(std::abs(box.x - centre), std::abs(box.right() - centre));
+        const double dy = std::max(std::abs(box.y - centre), std::abs(box.bottom() - centre));
+        const double corner = std::hypot(dx, dy);
+        QVERIFY2(corner <= clear + 1e-9,
+                 qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" has a corner %4 px from the centre, the "
+                                           "ticks with the gap begin at %5 px")
+                                .arg(side).arg(hint).arg(shownLabelText(layout, slot)).arg(corner).arg(clear)));
+    });
 }
 
 void tst_RadialGauge::scaleLabelsKeepOffThePivot_data()
@@ -2069,40 +2105,19 @@ void tst_RadialGauge::scaleLabelsKeepOffThePivot_data()
 // The pixels of the pivot are checked by scaleLabelsKeepOffTheScale (bezelColor)
 void tst_RadialGauge::scaleLabelsKeepOffThePivot()
 {
-    QFETCH(double, minimum);
-    QFETCH(double, maximum);
-    QFETCH(int, precision);
-    QFETCH(double, startAngle);
-    QFETCH(double, spanAngle);
-    QFETCH(QString, unit);
-    RadialGauge gauge;
-    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
-    gauge.setUnit(unit);
-    const int hint = gauge.minimumSizeHint().width();
-    std::vector<int> sides;
-    for (int side = hint; side <= gauge.sizeHint().width(); ++side) sides.push_back(side);
-    for (int side = gauge.sizeHint().width() + 10; side <= 400; side += 10) sides.push_back(side);
-    for (const int side : sides) {
-        gauge.resize(side, side);
-        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+    checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
         const double radius = side * 0.5 - 4.0;
         const double keepOut = std::max(4.0, radius * 0.11) + 0.6 + std::max(2.0, radius * 0.02);
         const double centre = side * 0.5;
-        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
-            const std::vector<int> &hidden = layout.pod.hiddenLabels;
-            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
-            const internal::LayoutRect &box = layout.labelRects[slot];
-            const double dx = std::max({box.x - centre, 0.0, centre - box.right()});
-            const double dy = std::max({box.y - centre, 0.0, centre - box.bottom()});
-            const double distance = std::hypot(dx, dy);
-            QVERIFY2(distance >= keepOut - 1e-9,
-                     qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" %4 px from the centre, the pivot with "
-                                               "its margin reaches %5 px")
-                                    .arg(side).arg(hint)
-                                    .arg(layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])])
-                                    .arg(distance).arg(keepOut)));
-        }
-    }
+        const internal::LayoutRect &box = layout.labelRects[slot];
+        const double dx = std::max({box.x - centre, 0.0, centre - box.right()});
+        const double dy = std::max({box.y - centre, 0.0, centre - box.bottom()});
+        const double distance = std::hypot(dx, dy);
+        QVERIFY2(distance >= keepOut - 1e-9,
+                 qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" %4 px from the centre, the pivot with its "
+                                           "margin reaches %5 px")
+                                .arg(side).arg(hint).arg(shownLabelText(layout, slot)).arg(distance).arg(keepOut)));
+    });
 }
 
 void tst_RadialGauge::minimumIsWhereThePaintedEndsStart_data()
@@ -2121,13 +2136,10 @@ void tst_RadialGauge::minimumIsWhereThePaintedEndsStart()
 {
     QFETCH(int, caseIndex);
     RadialGauge gauge;
-    kClearCases[caseIndex].configure(gauge);
-    const int hint = gauge.minimumSizeHint().width();
-    const int ceiling = gauge.sizeHint().width();
-    gauge.resize(ceiling, ceiling);
-    const RadialGaugePrivate::ScaleLayout preferred = internal::RadialGaugeTestAccess::layout(gauge);
-    const bool lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
-                              != preferred.labels.drawn.end();
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const int hint = c.hint;
+    const int ceiling = c.ceiling;
+    const bool lastRequired = c.lastRequired;
     QVERIFY2(hint < ceiling, qPrintable(QStringLiteral("minimum %1, sizeHint() %2").arg(hint).arg(ceiling)));
     for (int side = hint; side <= ceiling; ++side) {
         gauge.resize(side, side);
@@ -2259,67 +2271,12 @@ void tst_RadialGauge::rangeChangeReclassifiesTheLastInput()
 
 void tst_RadialGauge::valueStateAndRawValue()
 {
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double inf = std::numeric_limits<double>::infinity();
-    RadialGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    QCOMPARE(gauge.valueState(), ValueState::Valid);
-
-    struct Step {
-        double input;
-        ValueState state;
-        double value;
-    };
-    const Step steps[] = {
-        {50.0, ValueState::Valid, 50.0},        {150.0, ValueState::Overrange, 100.0},
-        {inf, ValueState::Overrange, 100.0},    {-20.0, ValueState::Underrange, 0.0},
-        {-inf, ValueState::Underrange, 0.0},    {100.0, ValueState::Valid, 100.0},
-        {0.0, ValueState::Valid, 0.0},          {nan, ValueState::Invalid, nan},
-        {75.0, ValueState::Valid, 75.0},
-    };
-    for (const Step &step : steps) {
-        gauge.setValue(step.input);
-        const QString where = QStringLiteral("input %1").arg(step.input);
-        QVERIFY2(gauge.valueState() == step.state, qPrintable(where));
-        if (std::isnan(step.value)) {
-            QVERIFY2(std::isnan(gauge.value()) && std::isnan(gauge.rawValue()), qPrintable(where));
-        } else {
-            QVERIFY2(gauge.value() == step.value, qPrintable(where));
-            QVERIFY2(gauge.rawValue() == step.input, qPrintable(where));
-        }
-    }
-    QCOMPARE(gauge.property("valueState").value<ValueState>(), ValueState::Valid);
-    QCOMPARE(gauge.property("rawValue").toDouble(), 75.0);
+    ValueStateTest::checkStateAndRawValue<RadialGauge>();
 }
 
 void tst_RadialGauge::valueStateSignalOrder()
 {
-    RadialGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    gauge.setValue(50.0);
-
-    QStringList events;
-    connect(&gauge, &RadialGauge::valueChanged, &gauge,
-            [&events](double v) { events << QStringLiteral("value %1").arg(v); });
-    connect(&gauge, &RadialGauge::valueStateChanged, &gauge,
-            [&events](ValueState st) { events << QStringLiteral("state %1").arg(static_cast<int>(st)); });
-
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QCOMPARE(events, QStringList({QStringLiteral("value nan"), QStringLiteral("state 3")}));
-    events.clear();
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QVERIFY(events.isEmpty());
-
-    gauge.setValue(150.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 100"), QStringLiteral("state 2")}));
-    events.clear();
-    // Same value() and state: the readout changes, no signal
-    gauge.setValue(160.0);
-    QVERIFY(events.isEmpty());
-
-    // The range change emits valueChanged as before #151, then the new state
-    gauge.setRange(0.0, 200.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 160"), QStringLiteral("state 0")}));
+    ValueStateTest::checkSignalOrder<RadialGauge>();
 }
 
 // #151: the zones of an invalid input are unknown, so the zone signals keep their last state
