@@ -510,12 +510,15 @@ bool RadialGaugePrivate::sideKeepsScaleEnds(int side, bool lastLabelRequired, co
     if (m_digitalDisplayVisible && !layout.pod.clearOfScale) {
         return false;
     }
-    // #64: every label drawn keeps off the ticks, also those the radius could not bring clear of them
+    // #290: every label drawn keeps off the ticks, also those the radius could not bring clear of them, and off the
+    // pivot, which the labels pulled inward could reach
     const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(side);
     for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
         const std::vector<int> &hidden = layout.pod.hiddenLabels;
+        const internal::LayoutRect &box = layout.labelRects[slot];
         if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) == hidden.end()
-            && !internal::radialLabelClearOfTicks(geo, side * 0.5, side * 0.5, layout.labelRects[slot])) {
+            && (!internal::radialLabelClearOfTicks(geo, side * 0.5, side * 0.5, box)
+                || !internal::radialLabelClearOfPivot(geo, side * 0.5, side * 0.5, box))) {
             return false;
         }
     }
@@ -853,7 +856,7 @@ void RadialGauge::paintEvent(QPaintEvent *)
     }
 
     // 4. Center Pivot Cap (multi-stage chrome / industrial hub)
-    const double pivotRadius = std::max(4.0, radius * 0.11);
+    const double pivotRadius = internal::radialScaleGeometry(side).pivotRadius;
 
     // Outer rim
     QRadialGradient pivotGrad(center, pivotRadius);
@@ -861,7 +864,7 @@ void RadialGauge::paintEvent(QPaintEvent *)
     pivotGrad.setColorAt(0.7, d_ptr->m_bezelColor.darker(110));
     pivotGrad.setColorAt(1.0, d_ptr->m_bezelColor.darker(180));
 
-    painter.setPen(QPen(d_ptr->m_dialColor.darker(180), 1.2));
+    painter.setPen(QPen(d_ptr->m_dialColor.darker(180), internal::kPivotPenWidth));
     painter.setBrush(pivotGrad);
     painter.drawEllipse(center, pivotRadius, pivotRadius);
 

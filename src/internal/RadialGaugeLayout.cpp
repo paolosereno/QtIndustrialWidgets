@@ -27,6 +27,7 @@ RadialScaleGeometry radialScaleGeometry(double side)
     g.majorTickWidth = std::max(1.8, g.radius * 0.022);
     g.labelRadius = g.majorTickInner - g.radius * 0.12;
     g.labelFontPx = std::max(7, static_cast<int>(g.radius * 0.082));
+    g.pivotRadius = std::max(4.0, g.radius * 0.11);
     return g;
 }
 
@@ -58,6 +59,16 @@ bool radialLabelClearOfTicks(const RadialScaleGeometry &geometry, double centerX
     const double dy = std::max(std::abs(box.y - centerY), std::abs(box.bottom() - centerY));
     constexpr double kRounding = 1e-9;
     return std::hypot(dx, dy) <= radialLabelClearRadius(geometry) + kRounding;
+}
+
+bool radialLabelClearOfPivot(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box)
+{
+    // Distance from the dial centre to the nearest point of the box (0 when the box covers the centre)
+    const double dx = std::max({box.x - centerX, 0.0, centerX - box.right()});
+    const double dy = std::max({box.y - centerY, 0.0, centerY - box.bottom()});
+    constexpr double kRounding = 1e-9;
+    return std::hypot(dx, dy) + kRounding
+           >= geometry.pivotRadius + kPivotPenWidth * 0.5 + radialLabelTickGap(geometry);
 }
 
 LayoutRect radialLabelBox(const RadialScaleGeometry &geometry, double centerX, double centerY, double angle, double w,

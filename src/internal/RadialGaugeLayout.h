@@ -38,6 +38,7 @@ struct RadialScaleGeometry {
     double minorTickInner{0.0};
     double majorTickWidth{0.0}; ///< Pen width of the major ticks: their round caps reach half of it inside majorTickInner
     double labelRadius{0.0}; ///< Largest distance of a scale label centre from the dial centre (radialLabelRadius())
+    double pivotRadius{0.0}; ///< Radius of the pivot cap drawn over the dial centre, without its pen (kPivotPenWidth)
     int labelFontPx{7};      ///< Pixel size of the (bold) scale label font
 };
 
@@ -65,6 +66,13 @@ double radialLabelClearRadius(const RadialScaleGeometry &geometry);
 
 /// True if every corner of \a box lies within radialLabelClearRadius() of the dial centre (\a centerX, \a centerY)
 bool radialLabelClearOfTicks(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box);
+
+/// Pen width of the outline of the pivot cap: half of it lies outside RadialScaleGeometry::pivotRadius
+constexpr double kPivotPenWidth = 1.2;
+
+/// True if \a box keeps radialLabelTickGap() from the pivot cap (pivotRadius and half of its pen) of a dial centred
+/// at (\a centerX, \a centerY) (#290): the labels pulled inward to keep off the ticks must not reach the pivot either
+bool radialLabelClearOfPivot(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box);
 
 /// Box of a w x h scale label of a dial centred at (\a centerX, \a centerY), centred at radialLabelRadius().
 LayoutRect radialLabelBox(const RadialScaleGeometry &geometry, double centerX, double centerY, double angle, double w,
