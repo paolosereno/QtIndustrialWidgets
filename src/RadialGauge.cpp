@@ -420,15 +420,14 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
     for (int i = 0; i <= m_majorTicks; ++i) {
         const double frac = static_cast<double>(i) / m_majorTicks;
         const double val = m_minimum + frac * valueRange;
-        const double rad = (angleOf(val) - 90.0) * M_PI / 180.0;
 
-        // Label box, centred at the label radius
+        // Label box
         QString labelStr = metrics ? metrics->labelTexts[static_cast<size_t>(i)] : texts.at(i);
         const QRectF textRect = metrics ? metrics->bold.boundingRect(labelStr, geo.labelFontPx) : fm.boundingRect(labelStr);
-        const QPointF labelCenter(center.x() + geo.labelRadius * std::cos(rad), center.y() + geo.labelRadius * std::sin(rad));
         out.labelTexts.push_back(labelStr);
-        allLabelRects.push_back({labelCenter.x() - textRect.width() * 0.5, labelCenter.y() - textRect.height() * 0.5,
-                                 textRect.width(), textRect.height()});
+        // #64: at the label radius, or nearer the centre where the box would reach the ticks
+        allLabelRects.push_back(internal::radialLabelBox(geo, center.x(), center.y(), angleOf(val), textRect.width(),
+                                                         textRect.height()));
     }
 
     // Labels: every k-th one, so that the drawn labels keep the LinearGauge minimum gap (#50);
@@ -510,6 +509,18 @@ bool RadialGaugePrivate::sideKeepsScaleEnds(int side, bool lastLabelRequired, co
     const ScaleLayout layout = scaleLayout(side, side, widgetFont, logicalDpi, metrics);
     if (m_digitalDisplayVisible && !layout.pod.clearOfScale) {
         return false;
+    }
+    // #290: every label drawn keeps off the pivot, which the labels pulled inward could reach. This also keeps them off
+    // the ticks: radialLabelRadius() puts every label with a radius above 0 with its farthest corner within
+    // radialLabelClearRadius(), and only a label too large for that circle is left at radius 0, on the centre, where
+    // it always reaches the pivot
+    const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(side);
+    for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+        const std::vector<int> &hidden = layout.pod.hiddenLabels;
+        if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) == hidden.end()
+            && !internal::radialLabelClearOfPivot(geo, side * 0.5, side * 0.5, layout.labelRects[slot])) {
+            return false;
+        }
     }
     auto shown = [&](int label) {
         const auto drawn = std::find(layout.labels.drawn.begin(), layout.labels.drawn.end(), label);
@@ -677,8 +688,9 @@ void RadialGauge::renderStaticScale(const QSize &targetSize)
     // Major ticks; labels and digital display as laid out by scaleLayout()
     const RadialGaugePrivate::ScaleLayout scale = d_ptr->scaleLayout(w, h, this->font(), logicalDpiY());
     const internal::PodLayout &layout = scale.pod;
+    d_ptr->m_lastLayout = scale;
 
-    QPen majorPen(d_ptr->m_scaleColor, std::max(1.8, radius * 0.022), Qt::SolidLine, Qt::RoundCap);
+    QPen majorPen(d_ptr->m_scaleColor, geo.majorTickWidth, Qt::SolidLine, Qt::RoundCap);
     painter.setPen(majorPen);
     for (int i = 0; i <= d_ptr->m_majorTicks; ++i) {
         double frac = static_cast<double>(i) / d_ptr->m_majorTicks;
@@ -844,7 +856,7 @@ void RadialGauge::paintEvent(QPaintEvent *)
     }
 
     // 4. Center Pivot Cap (multi-stage chrome / industrial hub)
-    const double pivotRadius = std::max(4.0, radius * 0.11);
+    const double pivotRadius = internal::radialScaleGeometry(side).pivotRadius;
 
     // Outer rim
     QRadialGradient pivotGrad(center, pivotRadius);
@@ -852,7 +864,7 @@ void RadialGauge::paintEvent(QPaintEvent *)
     pivotGrad.setColorAt(0.7, d_ptr->m_bezelColor.darker(110));
     pivotGrad.setColorAt(1.0, d_ptr->m_bezelColor.darker(180));
 
-    painter.setPen(QPen(d_ptr->m_dialColor.darker(180), 1.2));
+    painter.setPen(QPen(d_ptr->m_dialColor.darker(180), internal::kPivotPenWidth));
     painter.setBrush(pivotGrad);
     painter.drawEllipse(center, pivotRadius, pivotRadius);
 

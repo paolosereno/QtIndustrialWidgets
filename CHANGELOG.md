@@ -32,6 +32,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`IndustrialKnob`: the texts follow the size of the widget font** (#64): with a font larger than the application
   font, the labels, the readout, its pod and `minimumSizeHint()` grow; check layouts that hold a knob with a larger font.
   See [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`RadialGauge`: `minimumSizeHint()` grows so that the scale labels keep off the ticks and the pivot** (#290): the
+  default gauge goes from 98 × 98 to 125 × 125 with DejaVu Sans 9 pt at 96 dpi, other configurations by up to 64 %
+  (0–100000 on 270° without unit: 90 → 148); a few get smaller (0–100.0 on 240°: 122 → 107). Check the layouts that hold a gauge near its minimum; #289 is about
+  bringing it down. See [RadialGauge](docs/widgets.md#radialgauge).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -88,6 +92,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [IndustrialKnob](docs/widgets.md#industrialknob).
 
 ### Fixed
+- **`RadialGauge`: the scale labels keep off the ticks and the pivot** (#290): near the minimum size they touched the
+  ticks with the application font (up to about 7 px of overlap), and a label pulled inward could reach the pivot cap.
+  Each label now moves inward as far as its box needs. See [RadialGauge](docs/widgets.md#radialgauge).
 - **Text sizes no longer depend on the primary screen's DPI** (#227): seven widgets scaled their texts by 1.25 with
   the application font on a 120-dpi screen beside a 96-dpi primary; the font ratio of rule (b) is now measured at the
   logical DPI of the widget. See [Widgets](docs/widgets.md#widgets).

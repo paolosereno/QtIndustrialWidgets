@@ -12,6 +12,7 @@
 #include "HatchTestUtils.h"
 #include "ReadoutTestUtils.h"
 #include "ScreenChangeTestUtils.h"
+#include "ValueStateTestUtils.h"
 
 #include <memory>
 #include <QtGui/QFontInfo>
@@ -1689,67 +1690,12 @@ void tst_LinearGauge::outOfRangeMarkIsAShape()
 // #151
 void tst_LinearGauge::valueStateAndRawValue()
 {
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double inf = std::numeric_limits<double>::infinity();
-    LinearGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    QCOMPARE(gauge.valueState(), ValueState::Valid);
-
-    struct Step {
-        double input;
-        ValueState state;
-        double value;
-    };
-    const Step steps[] = {
-        {50.0, ValueState::Valid, 50.0},        {150.0, ValueState::Overrange, 100.0},
-        {inf, ValueState::Overrange, 100.0},    {-20.0, ValueState::Underrange, 0.0},
-        {-inf, ValueState::Underrange, 0.0},    {100.0, ValueState::Valid, 100.0},
-        {0.0, ValueState::Valid, 0.0},          {nan, ValueState::Invalid, nan},
-        {75.0, ValueState::Valid, 75.0},
-    };
-    for (const Step &step : steps) {
-        gauge.setValue(step.input);
-        const QString where = QStringLiteral("input %1").arg(step.input);
-        QVERIFY2(gauge.valueState() == step.state, qPrintable(where));
-        if (std::isnan(step.value)) {
-            QVERIFY2(std::isnan(gauge.value()) && std::isnan(gauge.rawValue()), qPrintable(where));
-        } else {
-            QVERIFY2(gauge.value() == step.value, qPrintable(where));
-            QVERIFY2(gauge.rawValue() == step.input, qPrintable(where));
-        }
-    }
-    QCOMPARE(gauge.property("valueState").value<ValueState>(), ValueState::Valid);
-    QCOMPARE(gauge.property("rawValue").toDouble(), 75.0);
+    ValueStateTest::checkStateAndRawValue<LinearGauge>();
 }
 
 void tst_LinearGauge::valueStateSignalOrder()
 {
-    LinearGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    gauge.setValue(50.0);
-
-    QStringList events;
-    connect(&gauge, &LinearGauge::valueChanged, &gauge,
-            [&events](double v) { events << QStringLiteral("value %1").arg(v); });
-    connect(&gauge, &LinearGauge::valueStateChanged, &gauge,
-            [&events](ValueState st) { events << QStringLiteral("state %1").arg(static_cast<int>(st)); });
-
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QCOMPARE(events, QStringList({QStringLiteral("value nan"), QStringLiteral("state 3")}));
-    events.clear();
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QVERIFY(events.isEmpty());
-
-    gauge.setValue(150.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 100"), QStringLiteral("state 2")}));
-    events.clear();
-    // Same value() and state: the readout changes, no signal
-    gauge.setValue(160.0);
-    QVERIFY(events.isEmpty());
-
-    // The range change emits valueChanged as before #151, then the new state
-    gauge.setRange(0.0, 200.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 160"), QStringLiteral("state 0")}));
+    ValueStateTest::checkSignalOrder<LinearGauge>();
 }
 
 // #151: an out-of-range value wider than the display is drawn smaller, inside it

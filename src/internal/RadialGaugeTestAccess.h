@@ -31,6 +31,14 @@ public:
     {
         return gauge.d_ptr->m_lastMinimumMeasures;
     }
+
+    /// #290: the scale labels and the digital display as the gauge draws them at its current size (the layout of the
+    /// static scale, drawn first where it is not that of the current size, screen and font)
+    static RadialGaugePrivate::ScaleLayout layout(RadialGauge &gauge)
+    {
+        (void)gauge.grab();
+        return gauge.d_ptr->m_lastLayout;
+    }
 };
 
 } // namespace internal

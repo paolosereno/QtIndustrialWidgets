@@ -9,6 +9,7 @@
 #include "FontTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "LabelInkTestUtils.h"
+#include "ValueStateTestUtils.h"
 
 #include <memory>
 #include <QtGui/QFontMetricsF>
@@ -20,6 +21,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <limits>
@@ -268,9 +270,12 @@ QRect labelBox(const RadialGauge &gauge, double value)
     font.setBold(true);
     const QRectF text = QFontMetricsF(font).boundingRect(majorLabelText(gauge, value));
     const double frac = (value - gauge.minimum()) / (gauge.maximum() - gauge.minimum());
-    const double angle = (gauge.startAngle() + frac * gauge.spanAngle() - 90.0) * M_PI / 180.0;
-    const double x = gauge.width() * 0.5 + geo.labelRadius * std::cos(angle) - text.width() * 0.5;
-    const double y = gauge.height() * 0.5 + geo.labelRadius * std::sin(angle) - text.height() * 0.5;
+    // #64: at the label radius, or nearer the centre where the box would reach the ticks
+    const internal::LayoutRect box = internal::radialLabelBox(geo, gauge.width() * 0.5, gauge.height() * 0.5,
+                                                              gauge.startAngle() + frac * gauge.spanAngle(), text.width(),
+                                                              text.height());
+    const double x = box.x;
+    const double y = box.y;
     const double dpr = gauge.devicePixelRatioF();
     return QRectF((x - 1.0) * dpr, (y - 1.0) * dpr, (text.width() + 2.0) * dpr, (text.height() + 2.0) * dpr).toAlignedRect();
 }
@@ -334,6 +339,82 @@ void checkOutOfRangeMark(const QFont *font)
     }
 }
 
+// Whether the layout of a gauge keeps both ends of its scale drawn: the first label, and the last one unless it lies on
+// the first (\a lastRequired), neither of them cut by the display; and the display clear of the scale (#60)
+bool layoutKeepsTheEnds(const RadialGaugePrivate::ScaleLayout &layout, int majorTicks, bool lastRequired, bool display)
+{
+    if (display && !layout.pod.clearOfScale) return false;
+    const auto shown = [&](int label) {
+        const auto drawn = std::find(layout.labels.drawn.begin(), layout.labels.drawn.end(), label);
+        const int slot = static_cast<int>(drawn - layout.labels.drawn.begin());
+        const std::vector<int> &hidden = layout.pod.hiddenLabels;
+        return drawn != layout.labels.drawn.end() && std::find(hidden.begin(), hidden.end(), slot) == hidden.end();
+    };
+    return shown(0) && (!lastRequired || shown(majorTicks));
+}
+
+// #60, #290: a span angle that decides the minimum of the default gauge. At the side of the default minimum (270
+// degrees), the layout drawn with that span (test hook) does not keep both ends of the scale, so the minimum with that
+// span is larger: from its minimum up every side keeps them. The first of 30, 40, ..., 350 degrees that does, since
+// which one does depends on the font (without installed fonts, the boxes drawn for the glyphs are wider than digits);
+// 0 when none does
+double spanThatDecidesTheMinimum()
+{
+    RadialGauge reference;
+    const int side = reference.minimumSizeHint().width();
+    for (double span = 30.0; span <= 350.0; span += 10.0) {
+        RadialGauge gauge;
+        gauge.setSpanAngle(span);
+        gauge.resize(gauge.sizeHint());
+        const RadialGaugePrivate::ScaleLayout preferred = internal::RadialGaugeTestAccess::layout(gauge);
+        const bool lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
+                                  != preferred.labels.drawn.end();
+        gauge.resize(side, side);
+        if (!layoutKeepsTheEnds(internal::RadialGaugeTestAccess::layout(gauge), gauge.majorTicks(), lastRequired, true)) {
+            return span;
+        }
+    }
+    return 0.0;
+}
+
+// #290: calls \a check(side, minimum, layout, slot) for every label drawn and not hidden by the display (test hook)
+// of the gauge of the current row of addScaleColumns() (300 px, display shown), at every side from minimumSizeHint()
+// to sizeHint(), then every 10 px up to 400 px; it stops at the first failure
+template <typename Check>
+void checkShownLabelsFromTheMinimumUp(Check check)
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(unit);
+    const int hint = gauge.minimumSizeHint().width();
+    const int ceiling = gauge.sizeHint().width();
+    std::vector<int> sides;
+    for (int side = hint; side <= ceiling; ++side) sides.push_back(side);
+    for (int side = ceiling + 10; side <= 400; side += 10) sides.push_back(side);
+    for (const int side : sides) {
+        gauge.resize(side, side);
+        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+        const std::vector<int> &hidden = layout.pod.hiddenLabels;
+        for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+            if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
+            check(side, hint, layout, slot);
+            if (QTest::currentTestFailed()) return;
+        }
+    }
+}
+
+// The text of the label in \a slot of layout.labelRects
+QString shownLabelText(const RadialGaugePrivate::ScaleLayout &layout, size_t slot)
+{
+    return layout.labelTexts[static_cast<size_t>(layout.labels.drawn[slot])];
+}
+
 } // namespace
 
 class tst_RadialGauge : public QObject
@@ -344,6 +425,16 @@ private Q_SLOTS:
     void screenChangeOfAVisibleRadialGauge_data();
     void screenChangeOfAVisibleRadialGauge();
     void textSizeIgnoresWidgetFontSize();
+    void scaleLabelsKeepOffTheScale_data();
+    void scaleLabelsKeepOffTheScale();
+    void textsKeepClearFromTheMinimumUp_data();
+    void textsKeepClearFromTheMinimumUp();
+    void scaleLabelsKeepOffTheTicks_data();
+    void scaleLabelsKeepOffTheTicks();
+    void scaleLabelsKeepOffThePivot_data();
+    void scaleLabelsKeepOffThePivot();
+    void minimumIsWhereThePaintedEndsStart_data();
+    void minimumIsWhereThePaintedEndsStart();
     void scaleLabelsFollowThePrecision_data();
     void scaleLabelsFollowThePrecision();
     void fontChangeRefreshesCache();
@@ -711,10 +802,9 @@ internal::PodLayoutInput podInputOf(const RadialGauge &gauge)
     const QStringList labelTexts = majorLabelTexts(gauge);
     for (int i = 0; i <= ticks; ++i) {
         const double frac = static_cast<double>(i) / ticks;
-        const double rad = (gauge.startAngle() + frac * gauge.spanAngle() - 90.0) * M_PI / 180.0;
         const QRectF text = fm.boundingRect(labelTexts.at(i));
-        boxes.push_back({gauge.width() * 0.5 + geo.labelRadius * std::cos(rad) - text.width() * 0.5,
-                         gauge.height() * 0.5 + geo.labelRadius * std::sin(rad) - text.height() * 0.5, text.width(), text.height()});
+        boxes.push_back(internal::radialLabelBox(geo, gauge.width() * 0.5, gauge.height() * 0.5,
+                                                 gauge.startAngle() + frac * gauge.spanAngle(), text.width(), text.height()));
     }
 
     internal::PodLayoutInput in;
@@ -965,9 +1055,15 @@ void tst_RadialGauge::scaleLabelsKeepMinimumGap()
     // with the box glyphs of a platform without fonts it lies above the middle of the line)
     const QPointF centre(side * 0.5 * dpr, side * 0.5 * dpr);
     std::vector<QPointF> labelCentres;
+    const QFontMetricsF labelMetrics(labelFont);
+    const QStringList texts = majorLabelTexts(gauge);
     for (int i = 0; i <= majorTicks; ++i) {
-        const double rad = (gauge.startAngle() + gauge.spanAngle() * i / majorTicks - 90.0) * M_PI / 180.0;
-        labelCentres.push_back(centre + QPointF(std::cos(rad), std::sin(rad)) * geo.labelRadius * dpr);
+        // #64: at the label radius, or nearer the centre where the box would reach the ticks
+        const QRectF text = labelMetrics.boundingRect(texts.at(i));
+        const internal::LayoutRect box = internal::radialLabelBox(geo, side * 0.5, side * 0.5,
+                                                                  gauge.startAngle() + gauge.spanAngle() * i / majorTicks,
+                                                                  text.width(), text.height());
+        labelCentres.push_back(QPointF(box.x + box.w * 0.5, box.y + box.h * 0.5) * dpr);
     }
     auto distance = [](const QRect &r, const QPointF &p) {
         const double dx = std::max({static_cast<double>(r.left()) - p.x(), 0.0, p.x() - (r.right() + 1)});
@@ -1203,7 +1299,12 @@ void tst_RadialGauge::minimumSizeHintFollowsConfiguration_data()
     QTest::addRow("precision") << Change([](RadialGauge &g) { g.setPrecision(6); }) << true;
     QTest::addRow("unit") << Change([](RadialGauge &g) { g.setUnit(QStringLiteral("kWh/m3 per hour")); }) << true;
     QTest::addRow("start angle") << Change([](RadialGauge &g) { g.setStartAngle(-90.0); }) << true;
-    QTest::addRow("span angle") << Change([](RadialGauge &g) { g.setSpanAngle(240.0); }) << true;
+    // #290: a span at which the arc decides the minimum, chosen through the test hook
+    QTest::addRow("span angle") << Change([](RadialGauge &g) {
+        const double span = spanThatDecidesTheMinimum();
+        if (span == 0.0) qWarning("no span angle decides the minimum of the default gauge");
+        g.setSpanAngle(span != 0.0 ? span : g.spanAngle());
+    }) << true;
     QTest::addRow("major ticks") << Change([](RadialGauge &g) { g.setMajorTicks(4); }) << false;
     QTest::addRow("display hidden") << Change([](RadialGauge &g) { g.setDigitalDisplayVisible(false); }) << true;
     QTest::addRow("font") << Change([](RadialGauge &g) { g.setFont(FontTest::otherFont(g.font())); }) << false;
@@ -1459,6 +1560,11 @@ void tst_RadialGauge::minimumTableNotKeptAcrossComputations_data()
 void tst_RadialGauge::minimumTableNotKeptAcrossComputations()
 {
     QFETCH(bool, family);
+    // #290: the first minimum before the test font is loaded. Without installed fonts the application font falls back
+    // to the test font once it is loaded, and a minimum decided by the digits of the labels is then that of the other
+    // family as well
+    RadialGauge gauge;
+    const QSize first = gauge.minimumSizeHint();
     QFont other = TextMetricsTest::spacedFont(QApplication::font());
     if (family) {
         QString error;
@@ -1466,8 +1572,6 @@ void tst_RadialGauge::minimumTableNotKeptAcrossComputations()
         QVERIFY2(error.isEmpty(), qPrintable(error));
         qInfo("other family: %s", qPrintable(QFontInfo(other).family()));
     }
-    RadialGauge gauge;
-    const QSize first = gauge.minimumSizeHint();
     gauge.setFont(other);
     const QSize second = gauge.minimumSizeHint();
     RadialGauge reference;
@@ -1499,7 +1603,15 @@ void tst_RadialGauge::displayNeverCutsALabel_data()
 }
 
 // #43, #60(a): the value has precedence over the labels, but a label is never cut: with the display shown each
-// one is either whole or not drawn at all, at every size, also below minimumSizeHint()
+// one is either whole or not drawn at all, at every size, also below minimumSizeHint().
+// #290: the labels and their state (drawn, or hidden by the display) come from the layout the gauge draws (test hook),
+// and the ink of a label is told apart from that of the others. The CI probe of #290 (run 47645091768) measured two
+// ways in which the test of the label boxes alone saw a cut that the gauge did not draw: (1) an antialiased pixel
+// whose colour differs between two text colours by one step but whose magenta render is the background
+// (Windows DPR 1, "100000" at 100 px; macOS DPR 2, "-1000" at 90 px): the hidden label left it "kept"; (2) the box
+// of a label, 1 px wider than its text, held ink of the next labels (Windows DPR 1.25, "10" and "90" at 90 px), one
+// hidden and one drawn. So a pixel is ink of a label only if its render differs from the gauge drawn without labels,
+// and only if it lies within 2 logical px of that label's box and of no other
 void tst_RadialGauge::displayNeverCutsALabel()
 {
     QFETCH(int, side);
@@ -1517,15 +1629,39 @@ void tst_RadialGauge::displayNeverCutsALabel()
     gauge.setValue(minimum + 0.5 * (maximum - minimum));
 
     gauge.setDigitalDisplayVisible(false);
+    gauge.setTextColor(QColor(0, 0, 0, 0));
+    const QImage background = renderGauge(gauge);
     const LabelInkRender hidden = labelInk(gauge);
+    const RadialGaugePrivate::ScaleLayout withoutDisplay = internal::RadialGaugeTestAccess::layout(gauge);
     gauge.setDigitalDisplayVisible(true);
     const LabelInkRender shown = labelInk(gauge);
-    const int ticks = gauge.majorTicks();
-    for (int i = 0; i <= ticks; ++i) {
-        const double value = minimum + (maximum - minimum) * i / ticks;
-        const KeptInk ink = keptInk(hidden, shown, labelBox(gauge, value));
+    const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+    // The display hides labels, it does not change which ones the scale draws
+    QCOMPARE(layout.labels.drawn, withoutDisplay.labels.drawn);
+
+    const double dpr = gauge.devicePixelRatioF();
+    std::vector<QRectF> zones;
+    for (const internal::LayoutRect &box : layout.labelRects) {
+        zones.emplace_back((box.x - 2.0) * dpr, (box.y - 2.0) * dpr, (box.w + 4.0) * dpr, (box.h + 4.0) * dpr);
+    }
+    for (size_t slot = 0; slot < zones.size(); ++slot) {
+        KeptInk ink;
+        for (const QPoint &p : hidden.ink) {
+            const QPointF centre = QPointF(p) + QPointF(0.5, 0.5);
+            if (!zones[slot].contains(centre) || hidden.image.pixel(p) == background.pixel(p)) continue;
+            bool other = false;
+            for (size_t k = 0; k < zones.size() && !other; ++k) other = k != slot && zones[k].contains(centre);
+            if (other) continue;
+            ++ink.total;
+            ink.kept += hidden.image.pixel(p) == shown.image.pixel(p) ? 1 : 0;
+        }
+        const bool hiddenByDisplay = std::find(layout.pod.hiddenLabels.begin(), layout.pod.hiddenLabels.end(),
+                                               static_cast<int>(slot)) != layout.pod.hiddenLabels.end();
         QVERIFY2(ink.kept == 0 || ink.kept == ink.total,
-                 qPrintable(QStringLiteral("label %1 cut: %2 of %3 pixels").arg(value).arg(ink.kept).arg(ink.total)));
+                 qPrintable(QStringLiteral("label %1 (%2) cut: %3 of %4 pixels")
+                                .arg(shownLabelText(layout, slot), hiddenByDisplay ? QStringLiteral("hidden")
+                                                                                   : QStringLiteral("drawn"))
+                                .arg(ink.kept).arg(ink.total)));
     }
 }
 
@@ -1556,9 +1692,12 @@ void tst_RadialGauge::valueFontNeverBelow7pt()
 }
 
 // #50: the digital display is laid out against the drawn labels only. On a 360-degree arc from
-// -100000 to 100000 with 10 major ticks, every other label is drawn (0, 2, ..., 8; the last one
-// lies on the first): the same labels as with 5 major ticks. The label under the pod (index 5, "0")
-// is not drawn, so the pod and the value must be exactly those of the 5-tick gauge.
+// -100000 to 100000 with 14 major ticks, every other label is drawn (0, 2, ..., 12; the last one
+// lies on the first): the same labels as with 7 major ticks. The label under the pod (index 7, "0")
+// is not drawn, so the pod and the value must be exactly those of the 7-tick gauge. (Before #64: 10 and 5 ticks.
+// The labels now keep off the ticks, nearer the centre, and with 10 ticks all of them have room.) The selection
+// depends on the size of the label font, which grows in steps with the side, and on the font: the gauges are compared
+// at the first side from 300 px down to 200 px at which the 14-tick gauge draws every other label (test hook)
 void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
 {
     auto make = [](int majorTicks) {
@@ -1578,19 +1717,27 @@ void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
         return differingPixels(white, red);
     };
 
-    auto ten = make(10);
-    auto five = make(5);
-    const QVector<QPoint> tenLabels = labelPixels(*ten);
-    QVERIFY(tenLabels.size() > 100);
-    QVERIFY2(tenLabels == labelPixels(*five), "the 10-tick gauge does not draw the labels of the 5-tick gauge");
+    auto fourteen = make(14);
+    auto seven = make(7);
+    const std::vector<int> everyOther{0, 2, 4, 6, 8, 10, 12};
+    int side = 300;
+    while (side > 200 && internal::RadialGaugeTestAccess::layout(*fourteen).labels.drawn != everyOther) {
+        --side;
+        fourteen->resize(side, side);
+    }
+    QCOMPARE(internal::RadialGaugeTestAccess::layout(*fourteen).labels.drawn, everyOther);
+    seven->resize(side, side);
+    const QVector<QPoint> fourteenLabels = labelPixels(*fourteen);
+    QVERIFY(fourteenLabels.size() > 100);
+    QVERIFY2(fourteenLabels == labelPixels(*seven), "the 14-tick gauge does not draw the labels of the 7-tick gauge");
 
-    const QRect tenValue = valueInkBox(*ten);
-    const QRect fiveValue = valueInkBox(*five);
-    QVERIFY(!fiveValue.isEmpty());
-    QVERIFY2(tenValue == fiveValue,
-             qPrintable(QStringLiteral("value ink %1x%2 at (%3, %4) with 10 ticks, %5x%6 at (%7, %8) with 5")
-                            .arg(tenValue.width()).arg(tenValue.height()).arg(tenValue.x()).arg(tenValue.y())
-                            .arg(fiveValue.width()).arg(fiveValue.height()).arg(fiveValue.x()).arg(fiveValue.y())));
+    const QRect fourteenValue = valueInkBox(*fourteen);
+    const QRect sevenValue = valueInkBox(*seven);
+    QVERIFY(!sevenValue.isEmpty());
+    QVERIFY2(fourteenValue == sevenValue,
+             qPrintable(QStringLiteral("value ink %1x%2 at (%3, %4) with 14 ticks, %5x%6 at (%7, %8) with 7")
+                            .arg(fourteenValue.width()).arg(fourteenValue.height()).arg(fourteenValue.x()).arg(fourteenValue.y())
+                            .arg(sevenValue.width()).arg(sevenValue.height()).arg(sevenValue.x()).arg(sevenValue.y())));
 }
 
 // #60(a): an out-of-range readout that does not fit is left out, the triangle staying, rather than drawn smaller:
@@ -1720,6 +1867,325 @@ void tst_RadialGauge::textSizeIgnoresWidgetFontSize()
     QVERIFY2(grown == base, qPrintable(QStringLiteral("tallest glyph %1 px with the default font, %2 px with a font twice as large").arg(base).arg(grown)));
 }
 
+namespace {
+
+// #290: the configurations of the pixel tests from the minimum up: the default gauge (0-100.0 bar) and 0-8000 RPM
+struct ClearCase {
+    const char *name;
+    std::function<void(RadialGauge &)> configure;
+};
+const ClearCase kClearCases[] = {
+    {"0-100.0 bar", [](RadialGauge &) {}},
+    {"0-8000 RPM", [](RadialGauge &g) {
+         g.setRange(0.0, 8000.0);
+         g.setPrecision(0);
+         g.setUnit(QStringLiteral("RPM"));
+     }},
+};
+
+struct ClearCaseSizes {
+    int hint{0};              // minimumSizeHint()
+    int ceiling{0};           // sizeHint()
+    bool lastRequired{false}; // The last label is drawn at sizeHint() (it does not lie on the first)
+};
+
+// #290: \a gauge configured as kClearCases[caseIndex], its minimum and preferred sides, and whether its last label
+// is required (drawn at the preferred size, test hook)
+ClearCaseSizes configureClearCase(RadialGauge &gauge, int caseIndex)
+{
+    kClearCases[caseIndex].configure(gauge);
+    ClearCaseSizes out;
+    out.hint = gauge.minimumSizeHint().width();
+    out.ceiling = gauge.sizeHint().width();
+    gauge.resize(out.ceiling, out.ceiling);
+    const RadialGaugePrivate::ScaleLayout preferred = internal::RadialGaugeTestAccess::layout(gauge);
+    out.lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
+                       != preferred.labels.drawn.end();
+    return out;
+}
+
+// Ink of what a gauge draws, in device pixels, told apart by colour: each set holds the pixels that change when only
+// its colours change. The needle is transparent, the thresholds above the range (the readout in readoutColor, the band
+// in normalColor over the whole arc), the value at the maximum (the widest readout)
+struct GaugeInk {
+    QSize size;
+    std::vector<char> labels;  // textColor: the scale labels
+    std::vector<char> readout; // readoutColor: the value
+    std::vector<char> scale;   // scaleColor, the zone colours and bezelColor: ticks, arc, unit, pod border, bezel, pivot
+};
+
+GaugeInk gaugeInk(RadialGauge &gauge)
+{
+    const double top = gauge.maximum() + 2.0 * (gauge.maximum() - gauge.minimum());
+    gauge.setThresholdBandsVisible(true);
+    gauge.setWarningThreshold(top);
+    gauge.setErrorThreshold(top * 2.0 + 1.0);
+    gauge.setNeedleColor(QColor(0, 0, 0, 0));
+    gauge.setValue(gauge.maximum());
+    const auto scaleColours = [&](bool second) {
+        gauge.setScaleColor(second ? QColor(255, 120, 0) : QColor(1, 200, 255));
+        gauge.setNormalColor(second ? QColor(0, 255, 120) : QColor(200, 1, 255));
+        gauge.setWarningColor(second ? QColor(120, 0, 255) : QColor(255, 200, 1));
+        gauge.setErrorColor(second ? QColor(255, 0, 120) : QColor(1, 255, 200));
+        gauge.setBezelColor(second ? QColor(30, 200, 30) : QColor(200, 30, 30));
+    };
+    gauge.setTextColor(QColor(255, 255, 0));
+    gauge.setReadoutColor(QColor(0, 255, 255));
+    scaleColours(false);
+    const QImage base = renderGauge(gauge);
+    gauge.setTextColor(QColor(255, 0, 255));
+    const QImage text = renderGauge(gauge);
+    gauge.setTextColor(QColor(255, 255, 0));
+    gauge.setReadoutColor(QColor(255, 128, 0));
+    const QImage readout = renderGauge(gauge);
+    gauge.setReadoutColor(QColor(0, 255, 255));
+    scaleColours(true);
+    const QImage scale = renderGauge(gauge);
+    scaleColours(false);
+
+    GaugeInk out;
+    out.size = base.size();
+    const size_t n = static_cast<size_t>(base.width()) * static_cast<size_t>(base.height());
+    out.labels.assign(n, 0);
+    out.readout.assign(n, 0);
+    out.scale.assign(n, 0);
+    for (int y = 0; y < base.height(); ++y) {
+        const auto *b = reinterpret_cast<const QRgb *>(base.constScanLine(y));
+        const auto *t = reinterpret_cast<const QRgb *>(text.constScanLine(y));
+        const auto *r = reinterpret_cast<const QRgb *>(readout.constScanLine(y));
+        const auto *c = reinterpret_cast<const QRgb *>(scale.constScanLine(y));
+        for (int x = 0; x < base.width(); ++x) {
+            const size_t i = static_cast<size_t>(y) * static_cast<size_t>(base.width()) + static_cast<size_t>(x);
+            out.labels[i] = b[x] != t[x] ? 1 : 0;
+            out.readout[i] = b[x] != r[x] ? 1 : 0;
+            out.scale[i] = b[x] != c[x] ? 1 : 0;
+        }
+    }
+    return out;
+}
+
+// The pixels of both sets, with the box around them (device px)
+struct Shared {
+    int count{0};
+    QRect box;
+};
+Shared sharedPixels(const GaugeInk &ink, const std::vector<char> &a, const std::vector<char> &b)
+{
+    Shared out;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (a[i] && b[i]) {
+            ++out.count;
+            const int w = ink.size.width();
+            out.box |= QRect(static_cast<int>(i) % w, static_cast<int>(i) / w, 1, 1);
+        }
+    }
+    return out;
+}
+
+QString describeShared(const char *what, const Shared &s)
+{
+    return QStringLiteral("%1: %2 device px, box %3,%4 %5x%6").arg(QLatin1String(what)).arg(s.count)
+        .arg(s.box.x()).arg(s.box.y()).arg(s.box.width()).arg(s.box.height());
+}
+
+// Ink of \a set on the outermost device pixels of the render: clipped by the widget edge
+int inkOnTheEdge(const GaugeInk &ink, const std::vector<char> &set)
+{
+    const int w = ink.size.width();
+    const int h = ink.size.height();
+    int n = 0;
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < w; ++x) {
+            if ((x == 0 || y == 0 || x == w - 1 || y == h - 1) && set[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]) ++n;
+        }
+    }
+    return n;
+}
+
+int inkCount(const std::vector<char> &set)
+{
+    return static_cast<int>(std::count(set.begin(), set.end(), 1));
+}
+
+} // namespace
+
+void tst_RadialGauge::scaleLabelsKeepOffTheScale_data()
+{
+    addScaleColumns();
+    for (const ScaleArc arc : kScaleArcs) {
+        for (const ScaleRange &r : kScaleRanges) {
+            QTest::addRow("%g+%g, %s", arc.start, arc.span, r.name)
+                << r.minimum << r.maximum << r.precision << arc.start << arc.span << QString();
+        }
+    }
+}
+
+// #290 (exists on main, with the application font): from minimumSizeHint() up, no scale label is drawn on the ticks or
+// on the arc. The label pixels (textColor) and the scale pixels (scaleColor and the zone colours) of the same render
+// share none. Display hidden: the labels are placed whatever the display does
+void tst_RadialGauge::scaleLabelsKeepOffTheScale()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(QString());
+    const int hint = gauge.minimumSizeHint().width();
+    gauge.setDigitalDisplayVisible(false);
+    for (int side : {hint, hint + 1, hint + 2, hint + 5, hint + 10, hint + 20, hint + 40, 220, 300, 400}) {
+        if (side < hint) continue;
+        gauge.resize(side, side);
+        const GaugeInk ink = gaugeInk(gauge);
+        QVERIFY2(inkCount(ink.labels) > 20, qPrintable(QStringLiteral("side %1: no labels drawn").arg(side)));
+        const Shared onScale = sharedPixels(ink, ink.labels, ink.scale);
+        QVERIFY2(onScale.count == 0, qPrintable(QStringLiteral("side %1 (minimum %2, DPR %3): ").arg(side).arg(hint)
+                                                    .arg(gauge.devicePixelRatioF())
+                                                + describeShared("labels on the scale", onScale)));
+    }
+}
+
+void tst_RadialGauge::textsKeepClearFromTheMinimumUp_data()
+{
+    QTest::addColumn<int>("caseIndex");
+    for (int i = 0; i < 2; ++i) {
+        QTest::addRow("%s", kClearCases[i].name) << i;
+    }
+}
+
+// #290: from minimumSizeHint() up, with the application font, the texts keep clear:
+// no scale label on the ticks, the arc, the unit, the pod border, the pivot or the value; the value inside its pod, off
+// the scale and the unit; no label or value on the edge of the widget; both ends of the scale drawn (#60, through the
+// test hook). At every side from the minimum to 15 px above it, then every 20 px up to 400 px; and where the widget is
+// wide and low: at the height of the minimum, every third width up to sizeHint()
+void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
+{
+    QFETCH(int, caseIndex);
+    RadialGauge gauge;
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const int hint = c.hint;
+    const int ceiling = c.ceiling;
+    const bool lastRequired = c.lastRequired;
+    std::vector<QSize> sizes;
+    for (int side = hint; side <= hint + 15; ++side) sizes.emplace_back(side, side);
+    for (int side = hint + 20; side <= 400; side += 20) sizes.emplace_back(side, side);
+    for (int width = hint + 3; width <= ceiling; width += 3) sizes.emplace_back(width, hint);
+    for (const QSize &size : sizes) {
+        gauge.resize(size);
+        const QString where = QStringLiteral("%1x%2 (minimum %3, DPR %4): ").arg(size.width()).arg(size.height()).arg(hint)
+                                  .arg(gauge.devicePixelRatioF());
+        const RadialGaugePrivate::ScaleLayout layout = internal::RadialGaugeTestAccess::layout(gauge);
+        if (hint < ceiling) {
+            QVERIFY2(layoutKeepsTheEnds(layout, gauge.majorTicks(), lastRequired, true),
+                     qPrintable(where + QStringLiteral("an end of the scale is not drawn")));
+        }
+        const GaugeInk ink = gaugeInk(gauge);
+        QVERIFY2(inkCount(ink.labels) > 20 && inkCount(ink.readout) > 20,
+                 qPrintable(where + QStringLiteral("%1 label and %2 value pixels").arg(inkCount(ink.labels)).arg(inkCount(ink.readout))));
+        const Shared labelsOnScale = sharedPixels(ink, ink.labels, ink.scale);
+        QVERIFY2(labelsOnScale.count == 0, qPrintable(where + describeShared("labels on the scale, unit or pod border", labelsOnScale)));
+        const Shared labelsOnValue = sharedPixels(ink, ink.labels, ink.readout);
+        QVERIFY2(labelsOnValue.count == 0, qPrintable(where + describeShared("labels on the value", labelsOnValue)));
+        const Shared valueOnScale = sharedPixels(ink, ink.readout, ink.scale);
+        QVERIFY2(valueOnScale.count == 0, qPrintable(where + describeShared("value on the scale, unit or pod border", valueOnScale)));
+        const int onEdge = inkOnTheEdge(ink, ink.labels) + inkOnTheEdge(ink, ink.readout);
+        QVERIFY2(onEdge == 0, qPrintable(where + QStringLiteral("%1 text pixels on the edge of the widget").arg(onEdge)));
+    }
+}
+
+void tst_RadialGauge::scaleLabelsKeepOffTheTicks_data()
+{
+    addScaleColumns();
+    addScaleRows();
+}
+
+// #290: the box of every label drawn (test hook), from minimumSizeHint() up (every side to sizeHint(), then every
+// 10 px up to 400 px), has its farthest corner podLabelMargin() inside the circle of the inner end of the major ticks
+// with their round cap, computed here from the dial geometry. Unlike the pixels of scaleLabelsKeepOffTheScale, it
+// holds where no font is installed and the glyphs are drawn as boxes
+void tst_RadialGauge::scaleLabelsKeepOffTheTicks()
+{
+    checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
+        const double radius = side * 0.5 - 4.0;
+        const double arcRadius = radius * 0.82;
+        const double tickOuter = arcRadius - std::max(3.0, radius * 0.055) * 0.6;
+        const double majorTickInner = tickOuter - radius * 0.09;
+        const double clear = majorTickInner - std::max(1.8, radius * 0.022) * 0.5 - std::max(2.0, radius * 0.02);
+        const double centre = side * 0.5;
+        const internal::LayoutRect &box = layout.labelRects[slot];
+        const double dx = std::max(std::abs(box.x - centre), std::abs(box.right() - centre));
+        const double dy = std::max(std::abs(box.y - centre), std::abs(box.bottom() - centre));
+        const double corner = std::hypot(dx, dy);
+        QVERIFY2(corner <= clear + 1e-9,
+                 qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" has a corner %4 px from the centre, the "
+                                           "ticks with the gap begin at %5 px")
+                                .arg(side).arg(hint).arg(shownLabelText(layout, slot)).arg(corner).arg(clear)));
+    });
+}
+
+void tst_RadialGauge::scaleLabelsKeepOffThePivot_data()
+{
+    addScaleColumns();
+    addScaleRows();
+}
+
+// #290: once the labels move inward to keep off the ticks, a label could reach the pivot cap, which paintEvent() draws
+// over it. From minimumSizeHint() up (every side to sizeHint(), then every 10 px up to 400 px), the box of every label
+// drawn (test hook) keeps podLabelMargin() from the pivot: a circle of max(4 px, 0.11 r), with half of its 1.2 px pen.
+// The pixels of the pivot are checked by scaleLabelsKeepOffTheScale (bezelColor)
+void tst_RadialGauge::scaleLabelsKeepOffThePivot()
+{
+    checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
+        const double radius = side * 0.5 - 4.0;
+        const double keepOut = std::max(4.0, radius * 0.11) + 0.6 + std::max(2.0, radius * 0.02);
+        const double centre = side * 0.5;
+        const internal::LayoutRect &box = layout.labelRects[slot];
+        const double dx = std::max({box.x - centre, 0.0, centre - box.right()});
+        const double dy = std::max({box.y - centre, 0.0, centre - box.bottom()});
+        const double distance = std::hypot(dx, dy);
+        QVERIFY2(distance >= keepOut - 1e-9,
+                 qPrintable(QStringLiteral("side %1 (minimum %2): label \"%3\" %4 px from the centre, the pivot with its "
+                                           "margin reaches %5 px")
+                                .arg(side).arg(hint).arg(shownLabelText(layout, slot)).arg(distance).arg(keepOut)));
+    });
+}
+
+void tst_RadialGauge::minimumIsWhereThePaintedEndsStart_data()
+{
+    QTest::addColumn<int>("caseIndex");
+    for (int i = 0; i < 2; ++i) {
+        QTest::addRow("%s", kClearCases[i].name) << i;
+    }
+}
+
+// #60, #290: minimumSizeHint() is the smallest side from which, at every side up to sizeHint(), the layout the gauge
+// draws (test hook) keeps both ends of the scale and the display clear of the scale; one pixel below it, the layout does
+// not (unless the minimum is the 90 px floor). The layout drawn, not the one of the search: the search must make room
+// for the labels where the gauge places them (#290)
+void tst_RadialGauge::minimumIsWhereThePaintedEndsStart()
+{
+    QFETCH(int, caseIndex);
+    RadialGauge gauge;
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const int hint = c.hint;
+    const int ceiling = c.ceiling;
+    const bool lastRequired = c.lastRequired;
+    QVERIFY2(hint < ceiling, qPrintable(QStringLiteral("minimum %1, sizeHint() %2").arg(hint).arg(ceiling)));
+    for (int side = hint; side <= ceiling; ++side) {
+        gauge.resize(side, side);
+        QVERIFY2(layoutKeepsTheEnds(internal::RadialGaugeTestAccess::layout(gauge), gauge.majorTicks(), lastRequired, true),
+                 qPrintable(QStringLiteral("side %1 (minimum %2): an end of the scale is not drawn, or the display "
+                                           "reaches the scale").arg(side).arg(hint)));
+    }
+    if (hint > 90) {
+        gauge.resize(hint - 1, hint - 1);
+        QVERIFY2(!layoutKeepsTheEnds(internal::RadialGaugeTestAccess::layout(gauge), gauge.majorTicks(), lastRequired, true),
+                 qPrintable(QStringLiteral("side %1 keeps both ends too: the minimum %2 is not the smallest").arg(hint - 1).arg(hint)));
+    }
+}
+
 // #151: a NaN input is shown as invalid, never as the last value: no needle, readout "---"
 void tst_RadialGauge::nanHidesNeedleAndShowsDashes()
 {
@@ -1837,67 +2303,12 @@ void tst_RadialGauge::rangeChangeReclassifiesTheLastInput()
 
 void tst_RadialGauge::valueStateAndRawValue()
 {
-    const double nan = std::numeric_limits<double>::quiet_NaN();
-    const double inf = std::numeric_limits<double>::infinity();
-    RadialGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    QCOMPARE(gauge.valueState(), ValueState::Valid);
-
-    struct Step {
-        double input;
-        ValueState state;
-        double value;
-    };
-    const Step steps[] = {
-        {50.0, ValueState::Valid, 50.0},        {150.0, ValueState::Overrange, 100.0},
-        {inf, ValueState::Overrange, 100.0},    {-20.0, ValueState::Underrange, 0.0},
-        {-inf, ValueState::Underrange, 0.0},    {100.0, ValueState::Valid, 100.0},
-        {0.0, ValueState::Valid, 0.0},          {nan, ValueState::Invalid, nan},
-        {75.0, ValueState::Valid, 75.0},
-    };
-    for (const Step &step : steps) {
-        gauge.setValue(step.input);
-        const QString where = QStringLiteral("input %1").arg(step.input);
-        QVERIFY2(gauge.valueState() == step.state, qPrintable(where));
-        if (std::isnan(step.value)) {
-            QVERIFY2(std::isnan(gauge.value()) && std::isnan(gauge.rawValue()), qPrintable(where));
-        } else {
-            QVERIFY2(gauge.value() == step.value, qPrintable(where));
-            QVERIFY2(gauge.rawValue() == step.input, qPrintable(where));
-        }
-    }
-    QCOMPARE(gauge.property("valueState").value<ValueState>(), ValueState::Valid);
-    QCOMPARE(gauge.property("rawValue").toDouble(), 75.0);
+    ValueStateTest::checkStateAndRawValue<RadialGauge>();
 }
 
 void tst_RadialGauge::valueStateSignalOrder()
 {
-    RadialGauge gauge;
-    gauge.setRange(0.0, 100.0);
-    gauge.setValue(50.0);
-
-    QStringList events;
-    connect(&gauge, &RadialGauge::valueChanged, &gauge,
-            [&events](double v) { events << QStringLiteral("value %1").arg(v); });
-    connect(&gauge, &RadialGauge::valueStateChanged, &gauge,
-            [&events](ValueState st) { events << QStringLiteral("state %1").arg(static_cast<int>(st)); });
-
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QCOMPARE(events, QStringList({QStringLiteral("value nan"), QStringLiteral("state 3")}));
-    events.clear();
-    gauge.setValue(std::numeric_limits<double>::quiet_NaN());
-    QVERIFY(events.isEmpty());
-
-    gauge.setValue(150.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 100"), QStringLiteral("state 2")}));
-    events.clear();
-    // Same value() and state: the readout changes, no signal
-    gauge.setValue(160.0);
-    QVERIFY(events.isEmpty());
-
-    // The range change emits valueChanged as before #151, then the new state
-    gauge.setRange(0.0, 200.0);
-    QCOMPARE(events, QStringList({QStringLiteral("value 160"), QStringLiteral("state 0")}));
+    ValueStateTest::checkSignalOrder<RadialGauge>();
 }
 
 // #151: the zones of an invalid input are unknown, so the zone signals keep their last state

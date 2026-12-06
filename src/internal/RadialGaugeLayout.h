@@ -36,12 +36,45 @@ struct RadialScaleGeometry {
     double tickOuter{0.0};   ///< Outer end of every tick
     double majorTickInner{0.0};
     double minorTickInner{0.0};
-    double labelRadius{0.0}; ///< Distance of the scale label centres from the dial centre
+    double majorTickWidth{0.0}; ///< Pen width of the major ticks: their round caps reach half of it inside majorTickInner
+    double labelRadius{0.0}; ///< Largest distance of a scale label centre from the dial centre (radialLabelRadius())
+    double pivotRadius{0.0}; ///< Radius of the pivot cap drawn over the dial centre, without its pen (kPivotPenWidth)
     int labelFontPx{7};      ///< Pixel size of the (bold) scale label font
 };
 
 /// Scale geometry of a dial of the given side (the smaller widget dimension).
 RadialScaleGeometry radialScaleGeometry(double side);
+
+/// #64: free space between the box of a scale label and the inner end of the major ticks, with their round cap: the
+/// margin the display keeps from the labels and from the scale, podLabelMargin()
+double radialLabelTickGap(const RadialScaleGeometry &geometry);
+
+/**
+ * \brief Distance of the centre of a w x h scale label from the dial centre, at \a angle degrees (0 = 12 o'clock,
+ * clockwise) (#64).
+ *
+ * labelRadius, or less where the box would come closer to the ticks than radialLabelTickGap(): the farthest corner of
+ * the box stays within radialLabelClearRadius(), so the box keeps the gap from every tick, not only from the one at its
+ * angle. Never below 0: a box too large for that circle even at the centre is left there, on the pivot
+ * (radialLabelClearOfPivot() then fails, and minimumSizeHint() keeps the gauge above that size).
+ */
+double radialLabelRadius(const RadialScaleGeometry &geometry, double angle, double w, double h);
+
+/// The circle the scale labels stay in (#64): the inner end of the major ticks with their round cap, minus
+/// radialLabelTickGap()
+double radialLabelClearRadius(const RadialScaleGeometry &geometry);
+
+/// Pen width of the outline of the pivot cap: half of it lies outside RadialScaleGeometry::pivotRadius
+constexpr double kPivotPenWidth = 1.2;
+
+/// True if \a box keeps radialLabelTickGap() from the pivot cap (pivotRadius and half of its pen) of a dial centred
+/// at (\a centerX, \a centerY) (#290): the labels pulled inward to keep off the ticks must not reach the pivot either.
+/// A box placed by radialLabelBox() that passes this check also keeps the gap from the ticks (radialLabelRadius())
+bool radialLabelClearOfPivot(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box);
+
+/// Box of a w x h scale label of a dial centred at (\a centerX, \a centerY), centred at radialLabelRadius().
+LayoutRect radialLabelBox(const RadialScaleGeometry &geometry, double centerX, double centerY, double angle, double w,
+                          double h);
 
 /// Geometry of the IndustrialKnob scale, shared by the widget and its tests.
 struct KnobScaleGeometry {
