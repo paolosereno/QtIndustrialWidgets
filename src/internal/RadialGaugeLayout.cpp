@@ -24,9 +24,48 @@ RadialScaleGeometry radialScaleGeometry(double side)
     g.tickOuter = g.arcRadius - g.arcWidth * 0.6;
     g.majorTickInner = g.tickOuter - g.radius * 0.09;
     g.minorTickInner = g.tickOuter - g.radius * 0.045;
+    g.majorTickWidth = std::max(1.8, g.radius * 0.022);
     g.labelRadius = g.majorTickInner - g.radius * 0.12;
     g.labelFontPx = std::max(7, static_cast<int>(g.radius * 0.082));
     return g;
+}
+
+double radialLabelTickGap(const RadialScaleGeometry &geometry)
+{
+    return podLabelMargin(geometry.radius);
+}
+
+double radialLabelClearRadius(const RadialScaleGeometry &geometry)
+{
+    return geometry.majorTickInner - geometry.majorTickWidth * 0.5 - radialLabelTickGap(geometry);
+}
+
+double radialLabelRadius(const RadialScaleGeometry &geometry, double angle, double w, double h)
+{
+    // The farthest corner of a box centred at r along the angle is at (r|sin| + w/2, r|cos| + h/2): it stays within R
+    // up to the positive root of r^2 + r(|sin|w + |cos|h) + (w^2 + h^2)/4 - R^2 = 0
+    const double rad = angle * kPi / 180.0;
+    const double R = radialLabelClearRadius(geometry);
+    const double b = std::abs(std::sin(rad)) * w + std::abs(std::cos(rad)) * h;
+    const double discriminant = b * b - (w * w + h * h) + 4.0 * R * R;
+    const double clear = discriminant > 0.0 ? (std::sqrt(discriminant) - b) * 0.5 : 0.0;
+    return std::max(0.0, std::min(geometry.labelRadius, clear));
+}
+
+bool radialLabelClearOfTicks(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box)
+{
+    const double dx = std::max(std::abs(box.x - centerX), std::abs(box.right() - centerX));
+    const double dy = std::max(std::abs(box.y - centerY), std::abs(box.bottom() - centerY));
+    constexpr double kRounding = 1e-9;
+    return std::hypot(dx, dy) <= radialLabelClearRadius(geometry) + kRounding;
+}
+
+LayoutRect radialLabelBox(const RadialScaleGeometry &geometry, double centerX, double centerY, double angle, double w,
+                          double h)
+{
+    const double r = radialLabelRadius(geometry, angle, w, h);
+    const double rad = (angle - 90.0) * kPi / 180.0;
+    return {centerX + r * std::cos(rad) - w * 0.5, centerY + r * std::sin(rad) - h * 0.5, w, h};
 }
 
 int knobLabelPixelSize(double radius, double fontScale)

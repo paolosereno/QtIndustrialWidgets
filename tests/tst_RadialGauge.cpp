@@ -269,9 +269,12 @@ QRect labelBox(const RadialGauge &gauge, double value)
     font.setBold(true);
     const QRectF text = QFontMetricsF(font).boundingRect(majorLabelText(gauge, value));
     const double frac = (value - gauge.minimum()) / (gauge.maximum() - gauge.minimum());
-    const double angle = (gauge.startAngle() + frac * gauge.spanAngle() - 90.0) * M_PI / 180.0;
-    const double x = gauge.width() * 0.5 + geo.labelRadius * std::cos(angle) - text.width() * 0.5;
-    const double y = gauge.height() * 0.5 + geo.labelRadius * std::sin(angle) - text.height() * 0.5;
+    // #64: at the label radius, or nearer the centre where the box would reach the ticks
+    const internal::LayoutRect box = internal::radialLabelBox(geo, gauge.width() * 0.5, gauge.height() * 0.5,
+                                                              gauge.startAngle() + frac * gauge.spanAngle(), text.width(),
+                                                              text.height());
+    const double x = box.x;
+    const double y = box.y;
     const double dpr = gauge.devicePixelRatioF();
     return QRectF((x - 1.0) * dpr, (y - 1.0) * dpr, (text.width() + 2.0) * dpr, (text.height() + 2.0) * dpr).toAlignedRect();
 }
@@ -754,10 +757,9 @@ internal::PodLayoutInput podInputOf(const RadialGauge &gauge)
     const QStringList labelTexts = majorLabelTexts(gauge);
     for (int i = 0; i <= ticks; ++i) {
         const double frac = static_cast<double>(i) / ticks;
-        const double rad = (gauge.startAngle() + frac * gauge.spanAngle() - 90.0) * M_PI / 180.0;
         const QRectF text = fm.boundingRect(labelTexts.at(i));
-        boxes.push_back({gauge.width() * 0.5 + geo.labelRadius * std::cos(rad) - text.width() * 0.5,
-                         gauge.height() * 0.5 + geo.labelRadius * std::sin(rad) - text.height() * 0.5, text.width(), text.height()});
+        boxes.push_back(internal::radialLabelBox(geo, gauge.width() * 0.5, gauge.height() * 0.5,
+                                                 gauge.startAngle() + frac * gauge.spanAngle(), text.width(), text.height()));
     }
 
     internal::PodLayoutInput in;
@@ -1008,9 +1010,15 @@ void tst_RadialGauge::scaleLabelsKeepMinimumGap()
     // with the box glyphs of a platform without fonts it lies above the middle of the line)
     const QPointF centre(side * 0.5 * dpr, side * 0.5 * dpr);
     std::vector<QPointF> labelCentres;
+    const QFontMetricsF labelMetrics(labelFont);
+    const QStringList texts = majorLabelTexts(gauge);
     for (int i = 0; i <= majorTicks; ++i) {
-        const double rad = (gauge.startAngle() + gauge.spanAngle() * i / majorTicks - 90.0) * M_PI / 180.0;
-        labelCentres.push_back(centre + QPointF(std::cos(rad), std::sin(rad)) * geo.labelRadius * dpr);
+        // #64: at the label radius, or nearer the centre where the box would reach the ticks
+        const QRectF text = labelMetrics.boundingRect(texts.at(i));
+        const internal::LayoutRect box = internal::radialLabelBox(geo, side * 0.5, side * 0.5,
+                                                                  gauge.startAngle() + gauge.spanAngle() * i / majorTicks,
+                                                                  text.width(), text.height());
+        labelCentres.push_back(QPointF(box.x + box.w * 0.5, box.y + box.h * 0.5) * dpr);
     }
     auto distance = [](const QRect &r, const QPointF &p) {
         const double dx = std::max({static_cast<double>(r.left()) - p.x(), 0.0, p.x() - (r.right() + 1)});
@@ -1604,9 +1612,11 @@ void tst_RadialGauge::valueFontNeverBelow7pt()
 }
 
 // #50: the digital display is laid out against the drawn labels only. On a 360-degree arc from
-// -100000 to 100000 with 10 major ticks, every other label is drawn (0, 2, ..., 8; the last one
-// lies on the first): the same labels as with 5 major ticks. The label under the pod (index 5, "0")
-// is not drawn, so the pod and the value must be exactly those of the 5-tick gauge.
+// -100000 to 100000 with 14 major ticks, every other label is drawn (0, 2, ..., 12; the last one
+// lies on the first): the same labels as with 7 major ticks. The label under the pod (index 7, "0")
+// is not drawn, so the pod and the value must be exactly those of the 7-tick gauge. (Before #64: 10 and 5 ticks.
+// The labels now keep off the ticks, nearer the centre, and with 10 ticks all of them have room; the selection is
+// checked through the test hook)
 void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
 {
     auto make = [](int majorTicks) {
@@ -1626,19 +1636,21 @@ void tst_RadialGauge::digitalDisplayIgnoresUndrawnLabels()
         return differingPixels(white, red);
     };
 
-    auto ten = make(10);
-    auto five = make(5);
-    const QVector<QPoint> tenLabels = labelPixels(*ten);
-    QVERIFY(tenLabels.size() > 100);
-    QVERIFY2(tenLabels == labelPixels(*five), "the 10-tick gauge does not draw the labels of the 5-tick gauge");
+    auto fourteen = make(14);
+    auto seven = make(7);
+    const std::vector<int> everyOther{0, 2, 4, 6, 8, 10, 12};
+    QCOMPARE(internal::RadialGaugeTestAccess::layout(*fourteen).labels.drawn, everyOther);
+    const QVector<QPoint> fourteenLabels = labelPixels(*fourteen);
+    QVERIFY(fourteenLabels.size() > 100);
+    QVERIFY2(fourteenLabels == labelPixels(*seven), "the 14-tick gauge does not draw the labels of the 7-tick gauge");
 
-    const QRect tenValue = valueInkBox(*ten);
-    const QRect fiveValue = valueInkBox(*five);
-    QVERIFY(!fiveValue.isEmpty());
-    QVERIFY2(tenValue == fiveValue,
-             qPrintable(QStringLiteral("value ink %1x%2 at (%3, %4) with 10 ticks, %5x%6 at (%7, %8) with 5")
-                            .arg(tenValue.width()).arg(tenValue.height()).arg(tenValue.x()).arg(tenValue.y())
-                            .arg(fiveValue.width()).arg(fiveValue.height()).arg(fiveValue.x()).arg(fiveValue.y())));
+    const QRect fourteenValue = valueInkBox(*fourteen);
+    const QRect sevenValue = valueInkBox(*seven);
+    QVERIFY(!sevenValue.isEmpty());
+    QVERIFY2(fourteenValue == sevenValue,
+             qPrintable(QStringLiteral("value ink %1x%2 at (%3, %4) with 14 ticks, %5x%6 at (%7, %8) with 7")
+                            .arg(fourteenValue.width()).arg(fourteenValue.height()).arg(fourteenValue.x()).arg(fourteenValue.y())
+                            .arg(sevenValue.width()).arg(sevenValue.height()).arg(sevenValue.x()).arg(sevenValue.y())));
 }
 
 // #60(a): an out-of-range readout that does not fit is left out, the triangle staying, rather than drawn smaller:
