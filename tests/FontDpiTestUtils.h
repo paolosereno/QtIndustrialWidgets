@@ -26,7 +26,7 @@
 // - applicationFontAtAnotherDpi: a widget given the application font, or a font set by pixel size that has the size
 //   of the application font at that DPI, draws and sizes itself as one that inherits the application font;
 // - widgetFontAcrossADpiChange: a widget given another font before the DPI changes draws and sizes itself as one
-//   given that font after.
+//   given that font after (FontTest::otherFont() at the size of the application font, or the font given, #64).
 // Widget against widget: no fixed value, no reference drawn apart.
 namespace FontDpi {
 
@@ -109,9 +109,9 @@ void checkApplicationFontAtDpi(const std::vector<Case<W>> &cases, double dpr, in
 }
 
 template <class W>
-void checkWidgetFontAcrossDpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi)
+void checkWidgetFontAcrossDpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi, const QFont *font = nullptr)
 {
-    const QFont other = FontTest::otherFont(QApplication::font());
+    const QFont other = font ? *font : FontTest::otherFont(QApplication::font());
     for (const Case<W> &c : cases) {
         std::vector<std::unique_ptr<QWidget>> windows;
         // Given the font at 96 DPI and drawn there, then on the new screen

@@ -15,6 +15,7 @@
 #include <QtWidgets/QWidget>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace FontTest {
@@ -52,20 +53,45 @@ inline int differingPixelCount(const QImage &a, const QImage &b)
     return n;
 }
 
-// The application font at twice its effective pixel size (#51, size rule): a widget with this font
-// must draw its geometry-sized texts twice as large
-inline QFont doubledFont()
+// The application font at \a factor times its effective pixel size (#51, size rule; #64: the 1.5x and 2x fonts of the
+// rule-(b) tests): the resolved pixel size, or where no font is installed (Windows offscreen CI, tools/nofont-env.sh) the
+// requested one
+inline QFont scaledFont(double factor)
 {
     QFont f = QApplication::font();
     const int resolved = QFontInfo(f).pixelSize();
     if (resolved > 0) {
-        f.setPixelSize(2 * resolved);
+        f.setPixelSize(static_cast<int>(std::lround(factor * resolved)));
     } else if (f.pixelSize() > 0) {
-        f.setPixelSize(2 * f.pixelSize()); // no installed font (Windows offscreen CI): the requested size
+        f.setPixelSize(static_cast<int>(std::lround(factor * f.pixelSize())));
     } else {
-        f.setPointSizeF(2.0 * f.pointSizeF());
+        f.setPointSizeF(factor * f.pointSizeF());
     }
     return f;
+}
+
+// The application font at twice its effective pixel size (#51, size rule): a widget with this font
+// must draw its geometry-sized texts twice as large
+inline QFont doubledFont()
+{
+    return scaledFont(2.0);
+}
+
+// #64: the ratio of the pixel size of \a font to that of the application font, on the screen of the test (one screen),
+// as the widgets of rule (b) compute it (internal::fontScale()), worked out here apart: the resolved pixel sizes, or
+// the requested ones where no font is installed
+inline double scaleOfFont(const QFont &font)
+{
+    const QFont application = QApplication::font();
+    const auto pixels = [](const QFont &f) {
+        const int resolved = QFontInfo(f).pixelSize();
+        if (resolved > 0) return static_cast<double>(resolved);
+        if (f.pixelSize() > 0) return static_cast<double>(f.pixelSize());
+        return f.pointSizeF(); // both in points here: the ratio is the same
+    };
+    const double a = pixels(application);
+    const double f = pixels(font);
+    return a > 0.0 && f > 0.0 ? f / a : 1.0;
 }
 
 // Height (device px) of the tallest 8-connected ink component of a set of pixels: the tallest glyph,

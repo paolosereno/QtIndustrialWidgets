@@ -52,11 +52,16 @@ struct KnobScaleGeometry {
     int labelFontPx{7};      ///< Pixel size of the (bold) scale label font
 };
 
-/// Scale geometry of a knob dial of that centre and radius (#226: the radius search and its tests).
-KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius);
+/// #64: pixel size of the knob scale labels at a dial radius: 0.12 of the radius, at most 11 px, both times
+/// \a fontScale (internal::fontScale(): rule (b) of #51; the cap rounded as scalePixelSize()), never below 7 px.
+int knobLabelPixelSize(double radius, double fontScale);
+
+/// Scale geometry of a knob dial of that centre and radius (#226: the radius search and its tests), with the label
+/// font of knobLabelPixelSize().
+KnobScaleGeometry knobGeometryOfRadius(double centerX, double centerY, double radius, double fontScale = 1.0);
 
 /// Scale geometry of a knob of the given widget size, at the full radius.
-KnobScaleGeometry knobScaleGeometry(double width, double height);
+KnobScaleGeometry knobScaleGeometry(double width, double height, double fontScale = 1.0);
 
 /// Ink of the labels a knob draws at a geometry, after the selection of layoutRadialScaleLabels().
 using KnobDrawnLabels = std::function<std::vector<LayoutRect>(const KnobScaleGeometry &)>;
@@ -85,12 +90,12 @@ bool knobLabelsInside(const std::vector<LayoutRect> &boxes, double width, double
  * minimumSizeHint() keeps the widget above that.
  */
 KnobScaleGeometry knobScaleGeometry(double width, double height, const KnobDrawnLabels &drawnLabels,
-                                    const LayoutRect *keepOut = nullptr);
+                                    const LayoutRect *keepOut = nullptr, double fontScale = 1.0);
 
 /// The same search with the condition given directly (#226): the largest radius, from the full one down to half of it
 /// in steps of 0.5 px, at which \a fits holds; half of the full radius if it holds nowhere.
 KnobScaleGeometry knobScaleGeometryWhere(double width, double height,
-                                         const std::function<bool(const KnobScaleGeometry &)> &fits);
+                                         const std::function<bool(const KnobScaleGeometry &)> &fits, double fontScale = 1.0);
 
 /// The trigonometry of a label angle (#226), computed once per label by the search of the minimum: the same values as
 /// knobLabelRadius() and knobLabelBox() compute from the angle.

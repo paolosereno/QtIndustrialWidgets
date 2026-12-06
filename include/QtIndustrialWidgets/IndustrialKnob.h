@@ -85,9 +85,9 @@ class IndustrialKnobAccessible;
  * QtIndustrialWidgets::ValueState for the indicators). setValue() rejects NaN and +Inf / -Inf: the value stays
  * unchanged and a warning is printed (qWarning()). setRange() ignores non-finite bounds.
  *
- * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets);
- * their sizes come from the widget geometry and do not follow the size of the widget font, because
- * the layout does not yet make room for larger text.
+ * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets).
+ * Their sizes come from the widget geometry, scaled by the ratio between the size of the widget font and
+ * that of the application font (#64, rule (b) of #51); minimumSizeHint() makes room for them.
  *
  * \code
  * auto *knob = new IndustrialKnob(parent);
