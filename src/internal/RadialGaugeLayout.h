@@ -55,8 +55,8 @@ double radialLabelTickGap(const RadialScaleGeometry &geometry);
  *
  * labelRadius, or less where the box would come closer to the ticks than radialLabelTickGap(): the farthest corner of
  * the box stays within radialLabelClearRadius(), so the box keeps the gap from every tick, not only from the one at its
- * angle. Never below 0: a box too large for that circle even at the centre is left there (radialLabelClearOfTicks()
- * then fails, and minimumSizeHint() keeps the gauge above that size).
+ * angle. Never below 0: a box too large for that circle even at the centre is left there, on the pivot
+ * (radialLabelClearOfPivot() then fails, and minimumSizeHint() keeps the gauge above that size).
  */
 double radialLabelRadius(const RadialScaleGeometry &geometry, double angle, double w, double h);
 
@@ -64,14 +64,12 @@ double radialLabelRadius(const RadialScaleGeometry &geometry, double angle, doub
 /// radialLabelTickGap()
 double radialLabelClearRadius(const RadialScaleGeometry &geometry);
 
-/// True if every corner of \a box lies within radialLabelClearRadius() of the dial centre (\a centerX, \a centerY)
-bool radialLabelClearOfTicks(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box);
-
 /// Pen width of the outline of the pivot cap: half of it lies outside RadialScaleGeometry::pivotRadius
 constexpr double kPivotPenWidth = 1.2;
 
 /// True if \a box keeps radialLabelTickGap() from the pivot cap (pivotRadius and half of its pen) of a dial centred
-/// at (\a centerX, \a centerY) (#290): the labels pulled inward to keep off the ticks must not reach the pivot either
+/// at (\a centerX, \a centerY) (#290): the labels pulled inward to keep off the ticks must not reach the pivot either.
+/// A box placed by radialLabelBox() that passes this check also keeps the gap from the ticks (radialLabelRadius())
 bool radialLabelClearOfPivot(const RadialScaleGeometry &geometry, double centerX, double centerY, const LayoutRect &box);
 
 /// Box of a w x h scale label of a dial centred at (\a centerX, \a centerY), centred at radialLabelRadius().

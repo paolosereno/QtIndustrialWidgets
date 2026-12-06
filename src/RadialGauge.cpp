@@ -510,15 +510,15 @@ bool RadialGaugePrivate::sideKeepsScaleEnds(int side, bool lastLabelRequired, co
     if (m_digitalDisplayVisible && !layout.pod.clearOfScale) {
         return false;
     }
-    // #290: every label drawn keeps off the ticks, also those the radius could not bring clear of them, and off the
-    // pivot, which the labels pulled inward could reach
+    // #290: every label drawn keeps off the pivot, which the labels pulled inward could reach. This also keeps them off
+    // the ticks: radialLabelRadius() puts every label with a radius above 0 with its farthest corner within
+    // radialLabelClearRadius(), and only a label too large for that circle is left at radius 0, on the centre, where
+    // it always reaches the pivot
     const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(side);
     for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
         const std::vector<int> &hidden = layout.pod.hiddenLabels;
-        const internal::LayoutRect &box = layout.labelRects[slot];
         if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) == hidden.end()
-            && (!internal::radialLabelClearOfTicks(geo, side * 0.5, side * 0.5, box)
-                || !internal::radialLabelClearOfPivot(geo, side * 0.5, side * 0.5, box))) {
+            && !internal::radialLabelClearOfPivot(geo, side * 0.5, side * 0.5, layout.labelRects[slot])) {
             return false;
         }
     }

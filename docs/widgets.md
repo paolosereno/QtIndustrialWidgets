@@ -225,8 +225,10 @@ Circular gauge for speed, pressure, temperature and similar values (`qiw::Radial
   where the farthest corner of its box would come closer to the ticks than the gap max(2 px, 2 % of the dial radius),
   the margin the digital display keeps from the labels and the scale. The corner is measured against the circle of the
   inner end of the major ticks with their round cap, so a wide label keeps the gap from every tick, not only from the
-  one at its angle. `minimumSizeHint()` also requires every label drawn to keep that gap from the ticks (a label too
-  wide even at the centre fails it) and from the pivot cap with its outline, which a label pulled inward could reach.
+  one at its angle. `minimumSizeHint()` also requires every label drawn to keep that gap from the pivot cap with its
+  outline, which a label pulled inward could reach. That condition also keeps the labels off the ticks: a label is
+  nearer the centre than the label radius only as far as its box needs, and only a label too wide for the circle even
+  at the centre is left there, on the pivot, where it fails the condition.
   Below the minimum a label can come nearer than the gap. The labels move inward near the minimum and meet the display
   sooner, so the minimum is larger than before #290: the default gauge goes from 98 to 125 px with DejaVu Sans 9 pt at
   96 dpi. #289 is about bringing it down.
