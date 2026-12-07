@@ -18,6 +18,7 @@ applications.
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![REUSE status](https://api.reuse.software/badge/github.com/paolosereno/QtIndustrialWidgets)](https://api.reuse.software/info/github.com/paolosereno/QtIndustrialWidgets)
 [![Docs](https://img.shields.io/badge/docs-Doxygen-blue.svg)](https://paolosereno.github.io/QtIndustrialWidgets/)
+[![YouTube](https://img.shields.io/badge/YouTube-Tutorials-red.svg?logo=youtube&logoColor=white)](https://www.youtube.com/@QtIndustrialWidgets)
 
 <p align="center">
   <img src="docs/images/tab-dashboard.png" alt="Dashboard tab of the QtIndustrialWidgets gallery" width="95%">
