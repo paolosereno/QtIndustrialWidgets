@@ -61,6 +61,7 @@ public:
     QPixmap m_cachePixmap;
     bool m_cacheDirty{true};
     double m_cacheDpi{0.0}; // Logical DPI the static scale was drawn at: its texts are sized in points (#177)
+    double m_cacheFontScale{0.0}; // #64: the font scale the static scale was drawn at
 
     // Digital display geometry, computed with the static scale (see internal/RadialGaugeLayout.h)
     QRectF m_podRect;
@@ -70,6 +71,7 @@ public:
     // minimumSizeHint(), computed once per configuration (0: to be computed)
     int m_minimumSide{0};
     double m_minimumSideDpi{0.0};
+    double m_minimumSideFontScale{0.0}; // #64: the text sizes follow the widget font
 
     // Threshold state tracking
     bool m_wasWarning{false};
@@ -103,14 +105,30 @@ public:
     MinimumMetrics minimumMetrics(const QFont &widgetFont) const;
     // #208: the texts of the major labels, from the minimum to the maximum, with the decimals of the whole scale
     QStringList majorLabelTexts() const;
-    // With \a metrics (minimumSizeHint()), the texts are measured through it; without (paint), directly
-    ScaleLayout scaleLayout(double width, double height, const QFont &widgetFont, double logicalDpi,
+    // With \a metrics (minimumSizeHint()), the texts are measured through it; without (paint), directly.
+    // \a fontScale: internal::fontScale() of the widget (#64, rule (b) of #51). With a larger font no text is smaller
+    // than with the application font at the same size: see scaleLayout() in RadialGauge.cpp
+    ScaleLayout scaleLayout(double width, double height, const QFont &widgetFont, double logicalDpi, double fontScale,
                             MinimumMetrics *metrics = nullptr) const;
+    // The same with the scale labels at \a labelPx, the value preferred at 0.15 r times \a fontScale and the unit at
+    // 0.07 r times \a unitScale (at its size of the application font if that line does not fit its band)
+    ScaleLayout scaleLayoutWithTexts(double width, double height, const QFont &widgetFont, double logicalDpi,
+                                     double fontScale, int labelPx, double unitScale, MinimumMetrics *metrics) const;
+    // What a layout keeps in place (#60, #43, #290, #64)
+    struct LayoutKeeps {
+        bool first{false};      // The first label drawn and not cut by the display
+        bool last{false};       // The same for the last label
+        bool offScale{true};    // The display off the scale (always, without the display)
+        bool offPivot{true};    // Every label shown off the pivot
+        bool value{true};       // The number shown in the display
+        bool unit{true};        // The unit shown
+    };
+    LayoutKeeps layoutKeeps(const ScaleLayout &layout, double width, double height) const;
     double angleOf(double value) const;
     // Both ends of the scale and the state indicator at 7 pt are in place at this side
     bool sideKeepsScaleEnds(int side, bool lastLabelRequired, const QFont &widgetFont, double logicalDpi,
-                            MinimumMetrics *metrics) const;
-    int computeMinimumSide(int ceiling, const QFont &widgetFont, double logicalDpi) const;
+                            double fontScale, MinimumMetrics *metrics) const;
+    int computeMinimumSide(int ceiling, const QFont &widgetFont, double logicalDpi, double fontScale) const;
 
     ScaleLayout m_lastLayout; // #290: the layout of the last static scale drawn (RadialGaugeTestAccess)
 

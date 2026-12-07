@@ -42,8 +42,13 @@ struct RadialScaleGeometry {
     int labelFontPx{7};      ///< Pixel size of the (bold) scale label font
 };
 
-/// Scale geometry of a dial of the given side (the smaller widget dimension).
+/// Scale geometry of a dial of the given side (the smaller widget dimension), with the label font of the application
+/// font (radialLabelPixelSize() at a font scale of 1).
 RadialScaleGeometry radialScaleGeometry(double side);
+
+/// #64: pixel size of the RadialGauge scale labels at a dial radius: 0.082 of the radius times \a fontScale
+/// (internal::fontScale(): rule (b) of #51), never below 7 px. A non-finite or non-positive scale counts as 1.
+int radialLabelPixelSize(double radius, double fontScale);
 
 /// #64: free space between the box of a scale label and the inner end of the major ticks, with their round cap: the
 /// margin the display keeps from the labels and from the scale, podLabelMargin()

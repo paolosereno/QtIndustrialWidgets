@@ -4,6 +4,7 @@
 
 #include <QtIndustrialWidgets/RadialGauge.h>
 
+#include "internal/FontScale.h"
 #include "internal/LinearGaugeScale.h"
 #include "internal/RadialGauge_p.h"
 #include "internal/NumberFormat.h"
@@ -16,6 +17,7 @@
 #include <QtGui/QPaintEvent>
 #include <QtGui/QResizeEvent>
 #include <QtGui/QFontMetricsF>
+#include <QtWidgets/QApplication>
 #include <QtCore/QtMath>
 #include <algorithm>
 #include <cmath>
@@ -24,6 +26,12 @@ namespace QtIndustrialWidgets {
 
 namespace {
 constexpr int kMinimumSide = 90; // floor of minimumSizeHint()
+
+// #64: rule (b) of #51: the ratio of the widget font to the application font, at the logical DPI of the widget (#227)
+double fontScaleOf(const QWidget &widget)
+{
+    return internal::fontScale(widget.font(), QApplication::font(), &widget);
+}
 } // namespace
 
 RadialGaugePrivate::Changes RadialGaugePrivate::applyInput()
@@ -86,9 +94,11 @@ QSize RadialGauge::sizeHint() const
 QSize RadialGauge::minimumSizeHint() const
 {
     const double dpi = logicalDpiY();
-    if (d_ptr->m_minimumSide == 0 || d_ptr->m_minimumSideDpi != dpi) {
-        d_ptr->m_minimumSide = d_ptr->computeMinimumSide(sizeHint().width(), font(), dpi);
+    const double scale = fontScaleOf(*this);
+    if (d_ptr->m_minimumSide == 0 || d_ptr->m_minimumSideDpi != dpi || d_ptr->m_minimumSideFontScale != scale) {
+        d_ptr->m_minimumSide = d_ptr->computeMinimumSide(sizeHint().width(), font(), dpi, scale);
         d_ptr->m_minimumSideDpi = dpi;
+        d_ptr->m_minimumSideFontScale = scale;
     }
     return QSize(d_ptr->m_minimumSide, d_ptr->m_minimumSide);
 }
@@ -401,8 +411,83 @@ QStringList RadialGaugePrivate::majorLabelTexts() const
     return internal::scaleLabelTexts(values, m_precision);
 }
 
+RadialGaugePrivate::LayoutKeeps RadialGaugePrivate::layoutKeeps(const ScaleLayout &layout, double width,
+                                                                double height) const
+{
+    LayoutKeeps keeps;
+    const std::vector<int> &hidden = layout.pod.hiddenLabels;
+    auto shown = [&](int label) {
+        const auto drawn = std::find(layout.labels.drawn.begin(), layout.labels.drawn.end(), label);
+        const int slot = static_cast<int>(drawn - layout.labels.drawn.begin());
+        return drawn != layout.labels.drawn.end() && std::find(hidden.begin(), hidden.end(), slot) == hidden.end();
+    };
+    keeps.first = shown(0);
+    keeps.last = shown(m_majorTicks);
+    // #290: the labels pulled inward to keep off the ticks could reach the pivot. A label off the pivot is also off the
+    // ticks: radialLabelRadius() puts every label with a radius above 0 with its farthest corner within
+    // radialLabelClearRadius(), and only a label too large for that circle is left at radius 0, on the centre, where it
+    // always reaches the pivot
+    const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(std::min(width, height));
+    for (size_t slot = 0; slot < layout.labelRects.size() && keeps.offPivot; ++slot) {
+        keeps.offPivot = std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()
+                         || internal::radialLabelClearOfPivot(geo, width * 0.5, height * 0.5, layout.labelRects[slot]);
+    }
+    if (m_digitalDisplayVisible) {
+        keeps.offScale = layout.pod.clearOfScale;
+        keeps.value = layout.pod.showValue;
+        keeps.unit = layout.pod.showUnit;
+    }
+    return keeps;
+}
+
 RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, double height, const QFont &widgetFont,
-                                                                double logicalDpi, MinimumMetrics *metrics) const
+                                                                double logicalDpi, double fontScale,
+                                                                MinimumMetrics *metrics) const
+{
+    const double side = std::min(width, height);
+    const double radius = internal::radialScaleGeometry(side).radius;
+    if (!(fontScale > 1.0)) {
+        // The application font, or a smaller one: every text at its size times the font scale
+        return scaleLayoutWithTexts(width, height, widgetFont, logicalDpi, fontScale,
+                                    internal::radialLabelPixelSize(radius, fontScale), fontScale, metrics);
+    }
+    // #64: a larger font never makes a text smaller. The layout of the application font is the reference: the labels
+    // grow by the largest factor up to the font scale whose layout keeps all that the reference keeps (both ends of the
+    // scale, the display off the scale, the labels off the pivot, the value and the unit shown) with the value at least
+    // as large; the unit grows with the font if its line fits its band and the layout keeps all that, else it stays at
+    // its size of the application font; the reference itself when nothing larger does
+    const int smallest = internal::radialLabelPixelSize(radius, 1.0);
+    const int largest = internal::radialLabelPixelSize(radius, fontScale);
+    const ScaleLayout reference = scaleLayoutWithTexts(width, height, widgetFont, logicalDpi, 1.0, smallest, 1.0, metrics);
+    const LayoutKeeps required = layoutKeeps(reference, width, height);
+    const auto keepsAll = [&](const ScaleLayout &layout) {
+        const LayoutKeeps keeps = layoutKeeps(layout, width, height);
+        return (keeps.first || !required.first) && (keeps.last || !required.last) && (keeps.offScale || !required.offScale)
+               && (keeps.offPivot || !required.offPivot) && (keeps.value || !required.value)
+               && (keeps.unit || !required.unit)
+               && (!m_digitalDisplayVisible || !required.value || layout.pod.valueFontPx >= reference.pod.valueFontPx);
+    };
+    const int referenceUnitPx = reference.unitFont.pixelSize();
+    bool unitAtReference = !m_digitalDisplayVisible || m_unit.isEmpty();
+    for (const double unitScale : {fontScale, 1.0}) {
+        if (unitScale == 1.0 && unitAtReference) {
+            break; // the same layouts again
+        }
+        for (int px = largest; px >= smallest; --px) {
+            ScaleLayout layout = scaleLayoutWithTexts(width, height, widgetFont, logicalDpi, fontScale, px, unitScale, metrics);
+            unitAtReference = unitAtReference || layout.unitFont.pixelSize() == referenceUnitPx;
+            if (keepsAll(layout)) {
+                return layout;
+            }
+        }
+    }
+    return reference;
+}
+
+RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayoutWithTexts(double width, double height,
+                                                                         const QFont &widgetFont, double logicalDpi,
+                                                                         double fontScale, int labelPx, double unitScale,
+                                                                         MinimumMetrics *metrics) const
 {
     const QPointF center(width * 0.5, height * 0.5);
     const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(std::min(width, height));
@@ -410,7 +495,7 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
 
     ScaleLayout out;
     out.labelFont = widgetFont; // #51: the widget font, not the application font of the pixmap painter
-    out.labelFont.setPixelSize(geo.labelFontPx);
+    out.labelFont.setPixelSize(labelPx);
     out.labelFont.setBold(true);
 
     const QFontMetricsF fm(out.labelFont);
@@ -423,7 +508,7 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
 
         // Label box
         QString labelStr = metrics ? metrics->labelTexts[static_cast<size_t>(i)] : texts.at(i);
-        const QRectF textRect = metrics ? metrics->bold.boundingRect(labelStr, geo.labelFontPx) : fm.boundingRect(labelStr);
+        const QRectF textRect = metrics ? metrics->bold.boundingRect(labelStr, labelPx) : fm.boundingRect(labelStr);
         out.labelTexts.push_back(labelStr);
         // #64: at the label radius, or nearer the centre where the box would reach the ticks
         allLabelRects.push_back(internal::radialLabelBox(geo, center.x(), center.y(), angleOf(val), textRect.width(),
@@ -432,7 +517,7 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
 
     // Labels: every k-th one, so that the drawn labels keep the LinearGauge minimum gap (#50);
     // all ticks are drawn by renderStaticScale()
-    const double labelHeight = metrics ? metrics->bold.height(geo.labelFontPx) : fm.height();
+    const double labelHeight = metrics ? metrics->bold.height(labelPx) : fm.height();
     out.labels = internal::layoutRadialScaleLabels(allLabelRects, internal::scaleLabelMinGap(labelHeight));
     for (int i : out.labels.drawn) {
         out.labelRects.push_back(allLabelRects[static_cast<size_t>(i)]);
@@ -442,11 +527,12 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
     // the scale itself: at its preferred place or below the labels, whichever gives the larger value
     // font, or as a compact pod. The value has precedence over the labels (#43): those the pod would
     // cut are not drawn. The font is never below 7 pt: without room the unit goes first, then the
-    // number, never the state indicator (#60)
+    // number, never the state indicator (#60). #64: the preferred value font follows the widget font, within the pod;
+    // the floor does not (the label size of the application font)
     if (m_digitalDisplayVisible) {
         const double pad = std::max(3.0, radius * 0.04);
         const int minimumValuePx = std::max(internal::minimumReadoutPixelSize(logicalDpi), geo.labelFontPx);
-        const int preferredValuePx = std::max(minimumValuePx, static_cast<int>(radius * 0.15));
+        const int preferredValuePx = std::max(minimumValuePx, static_cast<int>(radius * 0.15 * fontScale));
         const QString minText = metrics ? metrics->minText : internal::formatFixed(m_minimum, m_precision);
         const QString maxText = metrics ? metrics->maxText : internal::formatFixed(m_maximum, m_precision);
         QFont valFont = widgetFont;
@@ -467,9 +553,22 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
             return QFontMetricsF(valFont).height();
         };
 
+        // #64: the unit follows the widget font too; a larger unit whose line does not fit the 0.14 r band above the
+        // pod stays at its size of the application font
         out.unitFont = out.labelFont;
-        out.unitFont.setPixelSize(std::max(7, static_cast<int>(radius * 0.07)));
         out.unitFont.setBold(false);
+        int unitPx = std::max(7, static_cast<int>(radius * 0.07 * unitScale));
+        if (unitScale > 1.0) {
+            const double line = metrics ? metrics->plain.height(unitPx) : [&]() {
+                QFont f = out.unitFont;
+                f.setPixelSize(unitPx);
+                return QFontMetricsF(f).height();
+            }();
+            if (line > radius * 0.14) {
+                unitPx = std::max(7, static_cast<int>(radius * 0.07));
+            }
+        }
+        out.unitFont.setPixelSize(unitPx);
 
         internal::PodLayoutInput in;
         in.centerX = center.x();
@@ -504,34 +603,14 @@ RadialGaugePrivate::ScaleLayout RadialGaugePrivate::scaleLayout(double width, do
 }
 
 bool RadialGaugePrivate::sideKeepsScaleEnds(int side, bool lastLabelRequired, const QFont &widgetFont,
-                                            double logicalDpi, MinimumMetrics *metrics) const
+                                            double logicalDpi, double fontScale, MinimumMetrics *metrics) const
 {
-    const ScaleLayout layout = scaleLayout(side, side, widgetFont, logicalDpi, metrics);
-    if (m_digitalDisplayVisible && !layout.pod.clearOfScale) {
-        return false;
-    }
-    // #290: every label drawn keeps off the pivot, which the labels pulled inward could reach. This also keeps them off
-    // the ticks: radialLabelRadius() puts every label with a radius above 0 with its farthest corner within
-    // radialLabelClearRadius(), and only a label too large for that circle is left at radius 0, on the centre, where
-    // it always reaches the pivot
-    const internal::RadialScaleGeometry geo = internal::radialScaleGeometry(side);
-    for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
-        const std::vector<int> &hidden = layout.pod.hiddenLabels;
-        if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) == hidden.end()
-            && !internal::radialLabelClearOfPivot(geo, side * 0.5, side * 0.5, layout.labelRects[slot])) {
-            return false;
-        }
-    }
-    auto shown = [&](int label) {
-        const auto drawn = std::find(layout.labels.drawn.begin(), layout.labels.drawn.end(), label);
-        const int slot = static_cast<int>(drawn - layout.labels.drawn.begin());
-        const std::vector<int> &hidden = layout.pod.hiddenLabels;
-        return drawn != layout.labels.drawn.end() && std::find(hidden.begin(), hidden.end(), slot) == hidden.end();
-    };
-    return shown(0) && (!lastLabelRequired || shown(m_majorTicks));
+    // #290: every label drawn also keeps off the pivot (and so off the ticks: layoutKeeps())
+    const LayoutKeeps keeps = layoutKeeps(scaleLayout(side, side, widgetFont, logicalDpi, fontScale, metrics), side, side);
+    return keeps.offScale && keeps.offPivot && keeps.first && (!lastLabelRequired || keeps.last);
 }
 
-int RadialGaugePrivate::computeMinimumSide(int ceiling, const QFont &widgetFont, double logicalDpi) const
+int RadialGaugePrivate::computeMinimumSide(int ceiling, const QFont &widgetFont, double logicalDpi, double fontScale) const
 {
     // #184: each text measured once in the whole search, not at every side tried. The table is dropped at the end
     // of the computation, so it never holds metrics of an earlier font or configuration
@@ -539,16 +618,16 @@ int RadialGaugePrivate::computeMinimumSide(int ceiling, const QFont &widgetFont,
     MinimumMetrics *metrics = m_minimumWithoutTable ? nullptr : &table;
     auto search = [&]() {
         // Ends that lie on each other at the preferred size never both fit (#60, part b): the first one is drawn
-        const std::vector<int> &drawn = scaleLayout(ceiling, ceiling, widgetFont, logicalDpi, metrics).labels.drawn;
+        const std::vector<int> &drawn = scaleLayout(ceiling, ceiling, widgetFont, logicalDpi, fontScale, metrics).labels.drawn;
         const bool lastLabelRequired = std::find(drawn.begin(), drawn.end(), m_majorTicks) != drawn.end();
 
         // From the top, since a larger side is not always better: the labels grow in steps. The whole
         // range from the result up keeps the ends, and the ceiling is returned even if it does not
-        if (!sideKeepsScaleEnds(ceiling, lastLabelRequired, widgetFont, logicalDpi, metrics)) {
+        if (!sideKeepsScaleEnds(ceiling, lastLabelRequired, widgetFont, logicalDpi, fontScale, metrics)) {
             return ceiling;
         }
         int side = ceiling;
-        while (side > kMinimumSide && sideKeepsScaleEnds(side - 1, lastLabelRequired, widgetFont, logicalDpi, metrics)) {
+        while (side > kMinimumSide && sideKeepsScaleEnds(side - 1, lastLabelRequired, widgetFont, logicalDpi, fontScale, metrics)) {
             --side;
         }
         return side;
@@ -573,6 +652,8 @@ void RadialGauge::renderStaticScale(const QSize &targetSize)
 
     d_ptr->m_cachePixmap = QPixmap(pixmapSize);
     d_ptr->m_cacheDpi = logicalDpiY();
+    const double fontScale = fontScaleOf(*this);
+    d_ptr->m_cacheFontScale = fontScale;
     d_ptr->m_cachePixmap.setDevicePixelRatio(dpr);
     d_ptr->m_cachePixmap.fill(Qt::transparent);
 
@@ -686,7 +767,7 @@ void RadialGauge::renderStaticScale(const QSize &targetSize)
     }
 
     // Major ticks; labels and digital display as laid out by scaleLayout()
-    const RadialGaugePrivate::ScaleLayout scale = d_ptr->scaleLayout(w, h, this->font(), logicalDpiY());
+    const RadialGaugePrivate::ScaleLayout scale = d_ptr->scaleLayout(w, h, this->font(), logicalDpiY(), fontScale);
     const internal::PodLayout &layout = scale.pod;
     d_ptr->m_lastLayout = scale;
 
@@ -752,12 +833,14 @@ void RadialGauge::paintEvent(QPaintEvent *)
 {
     // #177: a window moved to a screen of another logical DPI is repainted. The minimum depends on that DPI (the
     // state indicator at 7 pt), so from this repaint the layout gets the new one, once
-    if (d_ptr->m_minimumSide != 0 && d_ptr->m_minimumSideDpi != logicalDpiY()) {
+    // #64: so does the font scale, which compares the widget font with the application font at that DPI
+    if (d_ptr->m_minimumSide != 0
+        && (d_ptr->m_minimumSideDpi != logicalDpiY() || d_ptr->m_minimumSideFontScale != fontScaleOf(*this))) {
         d_ptr->minimumSizeChanged(this);
     }
 
     if (d_ptr->m_cacheDirty || d_ptr->m_cachePixmap.size() != (size() * devicePixelRatioF())
-        || d_ptr->m_cacheDpi != logicalDpiY()) {
+        || d_ptr->m_cacheDpi != logicalDpiY() || d_ptr->m_cacheFontScale != fontScaleOf(*this)) {
         renderStaticScale(size());
     }
 

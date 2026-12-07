@@ -7,6 +7,7 @@
 
 #include "ScaleLabelCases.h"
 #include "FontTestUtils.h"
+#include "FontDpiTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "LabelInkTestUtils.h"
 #include "ValueStateTestUtils.h"
@@ -353,6 +354,24 @@ bool layoutKeepsTheEnds(const RadialGaugePrivate::ScaleLayout &layout, int major
     return shown(0) && (!lastRequired || shown(majorTicks));
 }
 
+// #290, #64: whether every label of the layout of a gauge of that side, drawn and not hidden by the display, keeps
+// podLabelMargin() from the pivot cap (max(4 px, 0.11 r) and half of its 1.2 px pen), as minimumSizeHint() requires
+bool layoutKeepsOffThePivot(const RadialGaugePrivate::ScaleLayout &layout, int side)
+{
+    const double radius = side * 0.5 - 4.0;
+    const double keepOut = std::max(4.0, radius * 0.11) + 0.6 + std::max(2.0, radius * 0.02);
+    const double centre = side * 0.5;
+    const std::vector<int> &hidden = layout.pod.hiddenLabels;
+    for (size_t slot = 0; slot < layout.labelRects.size(); ++slot) {
+        if (std::find(hidden.begin(), hidden.end(), static_cast<int>(slot)) != hidden.end()) continue;
+        const internal::LayoutRect &box = layout.labelRects[slot];
+        const double dx = std::max({box.x - centre, 0.0, centre - box.right()});
+        const double dy = std::max({box.y - centre, 0.0, centre - box.bottom()});
+        if (std::hypot(dx, dy) < keepOut - 1e-9) return false;
+    }
+    return true;
+}
+
 // #60, #290: a span angle that decides the minimum of the default gauge. At the side of the default minimum (270
 // degrees), the layout drawn with that span (test hook) does not keep both ends of the scale, so the minimum with that
 // span is larger: from its minimum up every side keeps them. The first of 30, 40, ..., 350 degrees that does, since
@@ -379,7 +398,8 @@ double spanThatDecidesTheMinimum()
 
 // #290: calls \a check(side, minimum, layout, slot) for every label drawn and not hidden by the display (test hook)
 // of the gauge of the current row of addScaleColumns() (300 px, display shown), at every side from minimumSizeHint()
-// to sizeHint(), then every 10 px up to 400 px; it stops at the first failure
+// to sizeHint(), then every 10 px up to 400 px; it stops at the first failure. #64: with the widget font of the
+// fontFactor column (the application font that many times larger)
 template <typename Check>
 void checkShownLabelsFromTheMinimumUp(Check check)
 {
@@ -389,9 +409,11 @@ void checkShownLabelsFromTheMinimumUp(Check check)
     QFETCH(double, startAngle);
     QFETCH(double, spanAngle);
     QFETCH(QString, unit);
+    QFETCH(double, fontFactor);
     RadialGauge gauge;
     configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
     gauge.setUnit(unit);
+    if (fontFactor != 1.0) gauge.setFont(FontTest::scaledFont(fontFactor));
     const int hint = gauge.minimumSizeHint().width();
     const int ceiling = gauge.sizeHint().width();
     std::vector<int> sides;
@@ -424,7 +446,19 @@ class tst_RadialGauge : public QObject
 private Q_SLOTS:
     void screenChangeOfAVisibleRadialGauge_data();
     void screenChangeOfAVisibleRadialGauge();
-    void textSizeIgnoresWidgetFontSize();
+    void textSizeFollowsTheWidgetFont_data();
+    void textSizeFollowsTheWidgetFont();
+    void valueFollowsTheWidgetFont();
+    void labelsGrowWhereTheLargerUnitHasNoRoom_data();
+    void labelsGrowWhereTheLargerUnitHasNoRoom();
+    void textsNeverSmallerWithALargerFont_data();
+    void textsNeverSmallerWithALargerFont();
+    void minimumIsWhereThePaintedEndsStartOnEveryScale_data();
+    void minimumIsWhereThePaintedEndsStartOnEveryScale();
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void scaleLabelsKeepOffTheScale_data();
     void scaleLabelsKeepOffTheScale();
     void textsKeepClearFromTheMinimumUp_data();
@@ -1182,6 +1216,25 @@ void addScaleRows()
     }
 }
 
+// #64: the columns and rows of addScaleColumns() and addScaleRows(), each row with the widget font at every factor of
+// \a factors (the application font that many times larger) in the fontFactor column
+void addScaleRowsWithFonts(std::initializer_list<double> factors)
+{
+    addScaleColumns();
+    QTest::addColumn<double>("fontFactor");
+    for (const double factor : factors) {
+        for (const ScaleArc arc : kScaleArcs) {
+            for (const ScaleRange &r : kScaleRanges) {
+                for (const char *unit : {"", "RPM"}) {
+                    QTest::addRow("%g+%g, %s %s, %gx font", arc.start, arc.span, r.name, unit, factor)
+                        << r.minimum << r.maximum << r.precision << arc.start << arc.span << QString::fromLatin1(unit)
+                        << factor;
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 void tst_RadialGauge::minimumSizeKeepsIndicatorAndEnds_data()
@@ -1392,6 +1445,13 @@ static void addMinimumTableRows()
     });
     QTest::addRow("other family, italic") << Setup([app](RadialGauge &g) { g.setFont(FontTest::otherFont(app)); });
     QTest::addRow("doubled font") << Setup([](RadialGauge &g) { g.setFont(FontTest::doubledFont()); });
+    QTest::addRow("1.5x font") << Setup([](RadialGauge &g) { g.setFont(FontTest::scaledFont(1.5)); }); // #64
+    QTest::addRow("0-8000 RPM, 2x font") << Setup([](RadialGauge &g) { // #64
+        g.setRange(0.0, 8000.0);
+        g.setPrecision(0);
+        g.setUnit(QStringLiteral("RPM"));
+        g.setFont(FontTest::doubledFont());
+    });
     // Value texts (formatFixed() of the range ends) whose decimals decide the minimum
     QTest::addRow("precision 6") << Setup([](RadialGauge &g) { g.setPrecision(6); });
     // Long fractional labels at the ends, which decide the minimum (sideKeepsScaleEnds()): scaleLabelTexts() writes
@@ -1846,27 +1906,6 @@ void tst_RadialGauge::fontChangeRefreshesCache()
     QVERIFY2(stale == 0, qPrintable(QStringLiteral("%1 pixels differ from a widget created with the new font").arg(stale)));
 }
 
-// #51: this widget follows rule (a): its texts take family and style from the widget font, their
-// size from the widget geometry, until its layout makes room for larger text. A widget font twice
-// as large leaves the tallest glyph drawn in textColor unchanged
-void tst_RadialGauge::textSizeIgnoresWidgetFontSize()
-{
-    auto make = [](const QFont *font) {
-        auto g = std::make_unique<RadialGauge>();
-        if (font) g->setFont(*font);
-        g->setDigitalDisplayVisible(false);
-        g->resize(300, 300);
-        return g;
-    };
-    auto standard = make(nullptr);
-    const QFont doubled = FontTest::doubledFont();
-    auto large = make(&doubled);
-    const int base = FontTest::textGlyphHeight(*standard);
-    const int grown = FontTest::textGlyphHeight(*large);
-    QVERIFY2(base > 0, "no text drawn in textColor");
-    QVERIFY2(grown == base, qPrintable(QStringLiteral("tallest glyph %1 px with the default font, %2 px with a font twice as large").arg(base).arg(grown)));
-}
-
 namespace {
 
 // #290: the configurations of the pixel tests from the minimum up: the default gauge (0-100.0 bar) and 0-8000 RPM
@@ -1883,6 +1922,18 @@ const ClearCase kClearCases[] = {
      }},
 };
 
+// #64: the rows of kClearCases, each with the widget font at 1, 1.5 and 2 times the application font
+void addClearCaseRowsWithFonts()
+{
+    QTest::addColumn<int>("caseIndex");
+    QTest::addColumn<double>("fontFactor");
+    for (const double factor : {1.0, 1.5, 2.0}) {
+        for (int i = 0; i < 2; ++i) {
+            QTest::addRow("%s, %gx font", kClearCases[i].name, factor) << i << factor;
+        }
+    }
+}
+
 struct ClearCaseSizes {
     int hint{0};              // minimumSizeHint()
     int ceiling{0};           // sizeHint()
@@ -1891,9 +1942,10 @@ struct ClearCaseSizes {
 
 // #290: \a gauge configured as kClearCases[caseIndex], its minimum and preferred sides, and whether its last label
 // is required (drawn at the preferred size, test hook)
-ClearCaseSizes configureClearCase(RadialGauge &gauge, int caseIndex)
+ClearCaseSizes configureClearCase(RadialGauge &gauge, int caseIndex, double fontFactor = 1.0)
 {
     kClearCases[caseIndex].configure(gauge);
+    if (fontFactor != 1.0) gauge.setFont(FontTest::scaledFont(fontFactor)); // #64
     ClearCaseSizes out;
     out.hint = gauge.minimumSizeHint().width();
     out.ceiling = gauge.sizeHint().width();
@@ -2049,13 +2101,11 @@ void tst_RadialGauge::scaleLabelsKeepOffTheScale()
 
 void tst_RadialGauge::textsKeepClearFromTheMinimumUp_data()
 {
-    QTest::addColumn<int>("caseIndex");
-    for (int i = 0; i < 2; ++i) {
-        QTest::addRow("%s", kClearCases[i].name) << i;
-    }
+    addClearCaseRowsWithFonts();
 }
 
-// #290: from minimumSizeHint() up, with the application font, the texts keep clear:
+// #290, #64: from minimumSizeHint() up, with the application font and with fonts 1.5 and 2 times larger, the texts keep
+// clear:
 // no scale label on the ticks, the arc, the unit, the pod border, the pivot or the value; the value inside its pod, off
 // the scale and the unit; no label or value on the edge of the widget; both ends of the scale drawn (#60, through the
 // test hook). At every side from the minimum to 15 px above it, then every 20 px up to 400 px; and where the widget is
@@ -2063,8 +2113,9 @@ void tst_RadialGauge::textsKeepClearFromTheMinimumUp_data()
 void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
 {
     QFETCH(int, caseIndex);
+    QFETCH(double, fontFactor);
     RadialGauge gauge;
-    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex, fontFactor);
     const int hint = c.hint;
     const int ceiling = c.ceiling;
     const bool lastRequired = c.lastRequired;
@@ -2097,14 +2148,13 @@ void tst_RadialGauge::textsKeepClearFromTheMinimumUp()
 
 void tst_RadialGauge::scaleLabelsKeepOffTheTicks_data()
 {
-    addScaleColumns();
-    addScaleRows();
+    addScaleRowsWithFonts({1.0, 2.0});
 }
 
 // #290: the box of every label drawn (test hook), from minimumSizeHint() up (every side to sizeHint(), then every
 // 10 px up to 400 px), has its farthest corner podLabelMargin() inside the circle of the inner end of the major ticks
 // with their round cap, computed here from the dial geometry. Unlike the pixels of scaleLabelsKeepOffTheScale, it
-// holds where no font is installed and the glyphs are drawn as boxes
+// holds where no font is installed and the glyphs are drawn as boxes. #64: also with a font 2 times larger
 void tst_RadialGauge::scaleLabelsKeepOffTheTicks()
 {
     checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
@@ -2127,14 +2177,14 @@ void tst_RadialGauge::scaleLabelsKeepOffTheTicks()
 
 void tst_RadialGauge::scaleLabelsKeepOffThePivot_data()
 {
-    addScaleColumns();
-    addScaleRows();
+    addScaleRowsWithFonts({1.0, 1.5, 2.0});
 }
 
 // #290: once the labels move inward to keep off the ticks, a label could reach the pivot cap, which paintEvent() draws
 // over it. From minimumSizeHint() up (every side to sizeHint(), then every 10 px up to 400 px), the box of every label
 // drawn (test hook) keeps podLabelMargin() from the pivot: a circle of max(4 px, 0.11 r), with half of its 1.2 px pen.
-// The pixels of the pivot are checked by scaleLabelsKeepOffTheScale (bezelColor)
+// The pixels of the pivot are checked by scaleLabelsKeepOffTheScale (bezelColor). #64: also with fonts 1.5 and 2 times
+// larger, whose larger labels come nearer the centre
 void tst_RadialGauge::scaleLabelsKeepOffThePivot()
 {
     checkShownLabelsFromTheMinimumUp([](int side, int hint, const RadialGaugePrivate::ScaleLayout &layout, size_t slot) {
@@ -2154,21 +2204,21 @@ void tst_RadialGauge::scaleLabelsKeepOffThePivot()
 
 void tst_RadialGauge::minimumIsWhereThePaintedEndsStart_data()
 {
-    QTest::addColumn<int>("caseIndex");
-    for (int i = 0; i < 2; ++i) {
-        QTest::addRow("%s", kClearCases[i].name) << i;
-    }
+    addClearCaseRowsWithFonts();
 }
 
 // #60, #290: minimumSizeHint() is the smallest side from which, at every side up to sizeHint(), the layout the gauge
 // draws (test hook) keeps both ends of the scale and the display clear of the scale; one pixel below it, the layout does
 // not (unless the minimum is the 90 px floor). The layout drawn, not the one of the search: the search must make room
-// for the labels where the gauge places them (#290)
+// for the labels where the gauge places them (#290). #64: with the application font and with fonts 1.5 and 2 times larger,
+// whose larger labels the search must take where the gauge draws them; the minimum can then be smaller than with the
+// application font (decision of the maintainer, option (a))
 void tst_RadialGauge::minimumIsWhereThePaintedEndsStart()
 {
     QFETCH(int, caseIndex);
+    QFETCH(double, fontFactor);
     RadialGauge gauge;
-    const ClearCaseSizes c = configureClearCase(gauge, caseIndex);
+    const ClearCaseSizes c = configureClearCase(gauge, caseIndex, fontFactor);
     const int hint = c.hint;
     const int ceiling = c.ceiling;
     const bool lastRequired = c.lastRequired;
@@ -2184,6 +2234,284 @@ void tst_RadialGauge::minimumIsWhereThePaintedEndsStart()
         QVERIFY2(!layoutKeepsTheEnds(internal::RadialGaugeTestAccess::layout(gauge), gauge.majorTicks(), lastRequired, true),
                  qPrintable(QStringLiteral("side %1 keeps both ends too: the minimum %2 is not the smallest").arg(hint - 1).arg(hint)));
     }
+}
+
+namespace {
+
+using Access = internal::RadialGaugeTestAccess;
+
+// #64: two gauges of the same configuration, the second with the application font \a factor times larger
+struct FontPair {
+    RadialGauge one;
+    RadialGauge larger;
+    void resize(int side)
+    {
+        one.resize(side, side);
+        larger.resize(side, side);
+    }
+};
+
+void configureFontPair(FontPair &pair, double factor, const std::function<void(RadialGauge &)> &setup)
+{
+    setup(pair.one);
+    setup(pair.larger);
+    pair.larger.setFont(FontTest::scaledFont(factor));
+}
+
+// The sides from sizeHint() up to 400 px: every side up to 10 px above it, then every 10 px
+std::vector<int> sidesFromThePreferredUp(const RadialGauge &gauge)
+{
+    std::vector<int> sides;
+    const int ceiling = gauge.sizeHint().width();
+    for (int side = ceiling; side < ceiling + 10; ++side) sides.push_back(side);
+    for (int side = ceiling + 10; side <= 400; side += 10) sides.push_back(side);
+    return sides;
+}
+
+} // namespace
+
+void tst_RadialGauge::textSizeFollowsTheWidgetFont_data()
+{
+    QTest::addColumn<int>("caseIndex");
+    for (int i = 0; i < 2; ++i) {
+        QTest::addRow("%s", kClearCases[i].name) << i;
+    }
+}
+
+// #64: rule (b) of #51, criterion of the maintainer for the gauges of the pixel tests (0-100.0 bar, 0-8000 RPM). From
+// sizeHint() up to 400 px, with the application font 2 times larger, against the same gauge with the application font
+// at the same side: the label pixel size (test hook) is never smaller, and larger at some side; where the font has the
+// glyphs of the labels, the tallest label glyph (textColor, display shown) is at least 1.25 times as tall at every side.
+// Where it has not, Qt draws boxes whose height does not follow the text, and only the layout is checked (option (i))
+void tst_RadialGauge::textSizeFollowsTheWidgetFont()
+{
+    QFETCH(int, caseIndex);
+    FontPair pair;
+    configureFontPair(pair, 2.0, kClearCases[caseIndex].configure);
+    const bool glyphs = FontTest::glyphsInFont(pair.larger.font(), majorLabelTexts(pair.larger));
+    bool grows = false;
+    for (const int side : sidesFromThePreferredUp(pair.one)) {
+        pair.resize(side);
+        const int base = Access::layout(pair.one).labelFont.pixelSize();
+        const int grown = Access::layout(pair.larger).labelFont.pixelSize();
+        const QString where = QStringLiteral("side %1 (DPR %2): labels %3 px, %4 px with the 2x font")
+                                  .arg(side).arg(pair.one.devicePixelRatioF()).arg(base).arg(grown);
+        QVERIFY2(grown >= base, qPrintable(where));
+        grows = grows || grown > base;
+        if (glyphs) {
+            const int tallest = FontTest::textGlyphHeight(pair.one);
+            const int tallestGrown = FontTest::textGlyphHeight(pair.larger);
+            QVERIFY2(tallest > 0 && tallestGrown >= 1.25 * tallest,
+                     qPrintable(where + QStringLiteral(", tallest glyph %1 / %2 device px").arg(tallest).arg(tallestGrown)));
+        }
+    }
+    QVERIFY2(grows, "the labels are nowhere larger with the 2x font");
+}
+
+// #64: the value follows the widget font, within its pod: no growth is required at a given size (the pod, which the
+// labels leave, limits it), but a short readout ("100", 0-100 at precision 0) has the room to grow. From sizeHint() up
+// to 400 px, with the application font 1.5 and 2 times larger, against the application font at the same side: the value
+// is shown, its pixel size (test hook) never smaller and larger at some side
+void tst_RadialGauge::valueFollowsTheWidgetFont()
+{
+    for (const double factor : {1.5, 2.0}) {
+        FontPair pair;
+        configureFontPair(pair, factor, [](RadialGauge &g) {
+            g.setPrecision(0);
+            g.setUnit(QStringLiteral("RPM"));
+        });
+        bool grows = false;
+        for (const int side : sidesFromThePreferredUp(pair.one)) {
+            pair.resize(side);
+            const RadialGaugePrivate::ScaleLayout one = Access::layout(pair.one);
+            const RadialGaugePrivate::ScaleLayout larger = Access::layout(pair.larger);
+            const QString where = QStringLiteral("%1x font, side %2: value %3 px, %4 px with the larger font")
+                                      .arg(factor).arg(side).arg(one.pod.valueFontPx).arg(larger.pod.valueFontPx);
+            QVERIFY2(one.pod.showValue && larger.pod.showValue, qPrintable(where));
+            QVERIFY2(larger.pod.valueFontPx >= one.pod.valueFontPx, qPrintable(where));
+            grows = grows || larger.pod.valueFontPx > one.pod.valueFontPx;
+        }
+        QVERIFY2(grows, qPrintable(QStringLiteral("the value is nowhere larger with the %1x font").arg(factor)));
+    }
+}
+
+void tst_RadialGauge::labelsGrowWhereTheLargerUnitHasNoRoom_data()
+{
+    QTest::addColumn<QString>("unit");
+    QTest::addRow("kWh/m3") << QStringLiteral("kWh/m3");
+    QTest::addRow("kWh/m3 per hour") << QStringLiteral("kWh/m3 per hour");
+}
+
+// #64: a unit that, at the size of the larger font, would leave the value or the ends less room than with the
+// application font stays at its size of the application font, and the labels still grow. Long units, with the
+// application font 1.5 times larger, from sizeHint() up to 400 px: the labels never smaller and larger at some side,
+// the unit never smaller. With fonts, the longer unit has no room at 1.5x; without fonts (glyphs drawn as boxes), the
+// shorter one
+void tst_RadialGauge::labelsGrowWhereTheLargerUnitHasNoRoom()
+{
+    QFETCH(QString, unit);
+    FontPair pair;
+    configureFontPair(pair, 1.5, [unit](RadialGauge &g) { g.setUnit(unit); });
+    bool grows = false;
+    for (const int side : sidesFromThePreferredUp(pair.one)) {
+        pair.resize(side);
+        const RadialGaugePrivate::ScaleLayout one = Access::layout(pair.one);
+        const RadialGaugePrivate::ScaleLayout larger = Access::layout(pair.larger);
+        const QString where = QStringLiteral("side %1: labels %2 / %3 px, unit %4 / %5 px with the font at 1x / 1.5x")
+                                  .arg(side).arg(one.labelFont.pixelSize()).arg(larger.labelFont.pixelSize())
+                                  .arg(one.unitFont.pixelSize()).arg(larger.unitFont.pixelSize());
+        QVERIFY2(larger.labelFont.pixelSize() >= one.labelFont.pixelSize(), qPrintable(where));
+        QVERIFY2(larger.unitFont.pixelSize() >= one.unitFont.pixelSize(), qPrintable(where));
+        grows = grows || larger.labelFont.pixelSize() > one.labelFont.pixelSize();
+    }
+    QVERIFY2(grows, "the labels are nowhere larger with the 1.5x font");
+}
+
+void tst_RadialGauge::textsNeverSmallerWithALargerFont_data()
+{
+    addScaleRowsWithFonts({1.5, 2.0});
+}
+
+// #64: a larger widget font never makes a text smaller (decision of the maintainer). For each scale, with the
+// application font 1.5 and 2 times larger, from the minimumSizeHint() of that gauge up (every side to 9 px above it,
+// then every 10 px up to 400 px), against the same gauge with the application font at the same side (test hook): the
+// scale labels are never smaller; a value shown with the application font is shown and never smaller; a unit shown with
+// it is shown and never smaller
+void tst_RadialGauge::textsNeverSmallerWithALargerFont()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    QFETCH(double, fontFactor);
+    FontPair pair;
+    configureFontPair(pair, fontFactor, [&](RadialGauge &g) {
+        configure(g, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+        g.setUnit(unit);
+    });
+    const int hint = pair.larger.minimumSizeHint().width();
+    for (int side = hint; side <= 400; side += side < hint + 9 ? 1 : 10) {
+        pair.resize(side);
+        const RadialGaugePrivate::ScaleLayout one = Access::layout(pair.one);
+        const RadialGaugePrivate::ScaleLayout larger = Access::layout(pair.larger);
+        const QString where = QStringLiteral("side %1 (minimum %2): labels %3 / %4 px, value %5 / %6 px (%7 / %8), unit "
+                                             "%9 / %10 px (%11 / %12) with the font at 1x / larger")
+                                  .arg(side).arg(hint).arg(one.labelFont.pixelSize()).arg(larger.labelFont.pixelSize())
+                                  .arg(one.pod.valueFontPx).arg(larger.pod.valueFontPx)
+                                  .arg(one.pod.showValue ? "shown" : "hidden").arg(larger.pod.showValue ? "shown" : "hidden")
+                                  .arg(one.unitFont.pixelSize()).arg(larger.unitFont.pixelSize())
+                                  .arg(one.pod.showUnit ? "shown" : "hidden").arg(larger.pod.showUnit ? "shown" : "hidden");
+        QVERIFY2(larger.labelFont.pixelSize() >= one.labelFont.pixelSize(), qPrintable(where));
+        if (one.pod.showValue) {
+            QVERIFY2(larger.pod.showValue && larger.pod.valueFontPx >= one.pod.valueFontPx, qPrintable(where));
+        }
+        if (!unit.isEmpty() && one.pod.showUnit) {
+            QVERIFY2(larger.pod.showUnit && larger.unitFont.pixelSize() >= one.unitFont.pixelSize(), qPrintable(where));
+        }
+    }
+}
+
+void tst_RadialGauge::minimumIsWhereThePaintedEndsStartOnEveryScale_data()
+{
+    addScaleRowsWithFonts({1.5, 2.0});
+}
+
+// #64: minimumIsWhereThePaintedEndsStart for every scale of the tests, with the application font 1.5 and 2 times
+// larger: from minimumSizeHint() to sizeHint() (every side to 9 px above the minimum, then every 5 px, and sizeHint())
+// the layout drawn keeps both ends of the scale, the display off the scale and the labels off the pivot (#290), as the
+// search requires; one pixel below the minimum it does not (unless the minimum is the 90 px floor). Where sizeHint()
+// does not keep them either, the minimum is sizeHint()
+void tst_RadialGauge::minimumIsWhereThePaintedEndsStartOnEveryScale()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, startAngle);
+    QFETCH(double, spanAngle);
+    QFETCH(QString, unit);
+    QFETCH(double, fontFactor);
+    RadialGauge gauge;
+    configure(gauge, GaugeConfig{300, minimum, maximum, precision, startAngle, spanAngle});
+    gauge.setUnit(unit);
+    gauge.setFont(FontTest::scaledFont(fontFactor));
+    const int hint = gauge.minimumSizeHint().width();
+    const int ceiling = gauge.sizeHint().width();
+    gauge.resize(ceiling, ceiling);
+    const RadialGaugePrivate::ScaleLayout preferred = Access::layout(gauge);
+    const bool lastRequired = std::find(preferred.labels.drawn.begin(), preferred.labels.drawn.end(), gauge.majorTicks())
+                              != preferred.labels.drawn.end();
+    std::vector<int> sides;
+    for (int side = hint; side < ceiling; side += side < hint + 9 ? 1 : 5) sides.push_back(side);
+    sides.push_back(ceiling);
+    const auto keeps = [&](int side) {
+        gauge.resize(side, side);
+        const RadialGaugePrivate::ScaleLayout layout = Access::layout(gauge);
+        return layoutKeepsTheEnds(layout, gauge.majorTicks(), lastRequired, true) && layoutKeepsOffThePivot(layout, side);
+    };
+    if (!keeps(ceiling)) {
+        // Not even sizeHint() keeps them (long labels where no font is installed): the search returns sizeHint()
+        QCOMPARE(hint, ceiling);
+        return;
+    }
+    for (const int side : sides) {
+        QVERIFY2(keeps(side), qPrintable(QStringLiteral("side %1 (minimum %2): an end of the scale is not drawn, the "
+                                                        "display reaches the scale or a label the pivot").arg(side).arg(hint)));
+    }
+    if (hint > 90) {
+        QVERIFY2(!keeps(hint - 1), qPrintable(QStringLiteral("side %1 keeps both ends and the pivot clear too: the "
+                                                             "minimum %2 is not the smallest").arg(hint - 1).arg(hint)));
+    }
+}
+
+// #227, #64: the gauge sizes its texts by the ratio of its font to the application font at its own logical DPI
+static std::vector<FontDpi::Case<RadialGauge>> fontDpiCases()
+{
+    return {
+        {"default", QSize(300, 300), [](RadialGauge &g) { g.setValue(42.0); }},
+        {"0-8000 RPM", QSize(220, 220),
+         [](RadialGauge &g) {
+             g.setRange(0.0, 8000.0);
+             g.setPrecision(0);
+             g.setUnit(QStringLiteral("RPM"));
+             g.setValue(2400.0);
+         }},
+    };
+}
+
+void tst_RadialGauge::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+void tst_RadialGauge::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_RadialGauge::widgetFontAcrossADpiChange_data()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<double>("factor"); // 0: FontTest::otherFont(), else the application font that many times larger
+    for (const double factor : {0.0, 2.0}) {
+        const char *font = factor == 0.0 ? "other font" : "2x font";
+        QTest::addRow("DPI 120, %s", font) << 1.0 << 120 << factor;
+        QTest::addRow("DPI 144, %s", font) << 1.0 << 144 << factor;
+        QTest::addRow("DPR 1.5, DPI 144, %s", font) << 1.5 << 144 << factor;
+    }
+}
+
+void tst_RadialGauge::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(double, factor);
+    const QFont font = factor == 0.0 ? FontTest::otherFont(QApplication::font()) : FontTest::scaledFont(factor);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi, &font);
 }
 
 // #151: a NaN input is shown as invalid, never as the last value: no needle, readout "---"

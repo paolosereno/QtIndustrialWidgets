@@ -23,7 +23,8 @@ the complete API is in the class documentation.
 No label shows a negative zero. `IndustrialKnob` in `Discrete` mode labels its positions 1…N.
 
 **Text size and the widget font** (#51, rule (b)), the same for `LinearGauge`, `StripChart`, `AnalysisChart`,
-`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227) and `IndustrialKnob` (#64): the texts that these widgets size
+`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227), `IndustrialKnob` and `RadialGauge`
+(#64): the texts that these widgets size
 from their geometry are scaled by the ratio between the pixel size of the widget font and that of the application
 font. Both are measured at the logical DPI of the widget (#227), so a widget with the application font keeps the sizes
 of its geometry on every screen, including a screen whose logical DPI differs from that of the primary screen, and a
@@ -232,6 +233,26 @@ Circular gauge for speed, pressure, temperature and similar values (`qiw::Radial
   Below the minimum a label can come nearer than the gap. The labels move inward near the minimum and meet the display
   sooner, so the minimum is larger than before #290: the default gauge goes from 98 to 125 px with DejaVu Sans 9 pt at
   96 dpi. #289 is about bringing it down.
+- **Text size** (#64, rule (b) at the top of this page): the labels are 0.082 of the dial radius, the value at most
+  0.15 of it and the unit 0.07 of it, each times the ratio between the widget font and the application font. The
+  floors (7 px for the labels and the unit, 7 pt for the value) are not scaled. With the application font the sizes
+  are those of #290. A larger font never makes a text smaller than with the application font at the same size:
+  - the value is limited by its pod, whose place, 0.28 of the radius in height and at most 0.68 in width between the
+    labels, does not follow the font. It grows where the pod has room for it (`100` grows, `100.0` less) and no growth
+    is required of it at a given size: larger labels leave it less room;
+  - the unit grows if its line fits the 0.14 r band above the pod and the layout keeps all it keeps with the unit of
+    the application font; otherwise it keeps its size of the application font;
+  - the labels grow by the largest factor up to that ratio whose layout keeps all that the layout of the application
+    font keeps at that size: both ends of the scale, the display off the scale, every label off the pivot, the value
+    and the unit shown, the value at least as large. On scales with long numbers the labels may not grow at all: an end
+    label grown would be cut by the display, and the value has precedence (#43).
+
+  The criterion is that of `CircularBargraph`: with a font twice as large, from `sizeHint()` up, the tallest label
+  glyph of the default gauge (0–100.0 bar) and of 0–8000 RPM is at least 1.25 times as tall (1.7 to 1.9 times with
+  DejaVu Sans 9 pt, at device pixel ratios 1 to 2), since the ends and the display, not the font, limit the labels
+  near the preferred size. `minimumSizeHint()` is computed with the larger texts, so it can change either way: larger
+  labels move the display below the end labels sooner, and the default gauge goes from 125 to 113 px with a font
+  twice as large, at 96 dpi with DejaVu Sans 9 pt. Every guarantee of the minimum holds from it up.
 - **Rendering**: the static scale is cached in a pixmap and rebuilt on geometry or appearance changes; a value change
   redraws the needle and the display.
 - **Value state** (#151): `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid` (the
