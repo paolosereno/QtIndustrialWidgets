@@ -61,9 +61,9 @@ class RadialGaugeTestAccess;
  * The dial scale, graduation ticks, numbers, and threshold bands are rendered into a QPixmap at the device pixel ratio
  * that is rebuilt only when geometry or visual properties change; a value change redraws only the needle and the readout.
  *
- * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets);
- * their sizes come from the widget geometry and do not follow the size of the widget font, because
- * the layout does not yet make room for larger text.
+ * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets). Their sizes come
+ * from the widget geometry, times the ratio of the widget font to the application font (#64): with a larger font the
+ * texts grow where the layout has room for them, and none is smaller than with the application font at the same size.
  *
  * \code
  * auto *gauge = new RadialGauge(parent);
@@ -185,7 +185,8 @@ public:
      * with them (updateGeometry() is called). From this size up, the state indicator ("---", the triangle) is
      * drawn at 7 pt or more without touching the scale, and the first and last scale labels are drawn,
      * except that on a span where they lie on each other only the first one is. Every scale label drawn keeps a gap of
-     * max(2 px, 2 % of the dial radius) from the inner end of the major ticks and from the pivot cap (#290). It is
+     * max(2 px, 2 % of the dial radius) from the inner end of the major ticks and from the pivot cap (#290). With a
+     * larger widget font it is computed with the larger texts, and can be smaller or larger (#64). It is
      * never below 90 x 90 and
      * never above sizeHint(): when the widest scales cannot keep both ends even there, the result is sizeHint().
      *

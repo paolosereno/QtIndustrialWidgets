@@ -36,6 +36,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   default gauge goes from 98 × 98 to 125 × 125 with DejaVu Sans 9 pt at 96 dpi, other configurations by up to 64 %
   (0–100000 on 270° without unit: 90 → 148); a few get smaller (0–100.0 on 240°: 122 → 107). Check the layouts that hold a gauge near its minimum; #289 is about
   bringing it down. See [RadialGauge](docs/widgets.md#radialgauge).
+- **`RadialGauge`: the texts follow the size of the widget font** (#64): with a font larger than the application font,
+  the labels, the value and the unit grow where the layout has room, never smaller, and `minimumSizeHint()` can
+  change either way (default gauge, 2× font: 125 → 113); check layouts that hold a gauge with a larger font. See
+  [RadialGauge](docs/widgets.md#radialgauge).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -90,6 +94,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   with the ratio to the application font, the pod grows with the readout where the labels keep out of it, and
   `minimumSizeHint()` makes room (default knob, DejaVu Sans 9 pt: 105 × 119 at 1.5×, 114 × 129 at 2×). See
   [IndustrialKnob](docs/widgets.md#industrialknob).
+- **`RadialGauge`: the texts follow the size of the widget font** (#64, rule (b) of #51): labels, value and unit scale
+  with the ratio to the application font where the ends of the scale, the pivot and the display keep their room, and
+  no text is ever smaller than with the application font. See [RadialGauge](docs/widgets.md#radialgauge).
 
 ### Fixed
 - **`RadialGauge`: the scale labels keep off the ticks and the pivot** (#290): near the minimum size they touched the
