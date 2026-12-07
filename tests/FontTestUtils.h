@@ -11,6 +11,8 @@
 #include <QtGui/QFont>
 #include <QtGui/QImage>
 #include <QtGui/QFontInfo>
+#include <QtGui/QFontMetricsF>
+#include <QtCore/QStringList>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 
@@ -92,6 +94,20 @@ inline double scaleOfFont(const QFont &font)
     const double a = pixels(application);
     const double f = pixels(font);
     return a > 0.0 && f > 0.0 ? f / a : 1.0;
+}
+
+// #64: whether \a font has the glyphs of \a texts. Where no font is installed (or the font lacks them) Qt draws each
+// missing glyph as a box, whose size does not follow the shape of the text: there the rule-(b) tests require growth only
+// of the layout, not of the glyphs (option (i) of the plan of #64)
+inline bool glyphsInFont(const QFont &font, const QStringList &texts)
+{
+    const QFontMetricsF fm(font);
+    for (const QString &text : texts) {
+        for (const QChar ch : text) {
+            if (!ch.isSpace() && !fm.inFont(ch)) return false;
+        }
+    }
+    return true;
 }
 
 // Height (device px) of the tallest 8-connected ink component of a set of pixels: the tallest glyph,
