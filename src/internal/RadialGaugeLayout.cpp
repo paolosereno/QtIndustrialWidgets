@@ -26,9 +26,15 @@ RadialScaleGeometry radialScaleGeometry(double side)
     g.minorTickInner = g.tickOuter - g.radius * 0.045;
     g.majorTickWidth = std::max(1.8, g.radius * 0.022);
     g.labelRadius = g.majorTickInner - g.radius * 0.12;
-    g.labelFontPx = std::max(7, static_cast<int>(g.radius * 0.082));
+    g.labelFontPx = radialLabelPixelSize(g.radius, 1.0);
     g.pivotRadius = std::max(4.0, g.radius * 0.11);
     return g;
+}
+
+int radialLabelPixelSize(double radius, double fontScale)
+{
+    const double scale = std::isfinite(fontScale) && fontScale > 0.0 ? fontScale : 1.0;
+    return std::max(7, static_cast<int>(radius * 0.082 * scale));
 }
 
 double radialLabelTickGap(const RadialScaleGeometry &geometry)
