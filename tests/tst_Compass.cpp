@@ -1936,11 +1936,18 @@ void tst_Compass::widgetFontAcrossADpiChange_data()
     QTest::addColumn<double>("dpr");
     QTest::addColumn<int>("dpi");
     QTest::addColumn<double>("factor"); // 0: compassOtherFont(), else the application font that many times larger
+    // The screens of FontDpi::addScreens(), with each font
+    struct Screen {
+        const char *name;
+        double dpr;
+        int dpi;
+    };
+    const Screen screens[] = {{"DPI 120", 1.0, 120}, {"DPI 144", 1.0, 144}, {"DPR 1.5, DPI 144", 1.5, 144}};
     for (const double factor : {0.0, 2.0}) {
-        const char *font = factor == 0.0 ? "other font" : "2x font";
-        QTest::addRow("DPI 120, %s", font) << 1.0 << 120 << factor;
-        QTest::addRow("DPI 144, %s", font) << 1.0 << 144 << factor;
-        QTest::addRow("DPR 1.5, DPI 144, %s", font) << 1.5 << 144 << factor;
+        for (const Screen &screen : screens) {
+            QTest::addRow("%s, %s", screen.name, factor == 0.0 ? "other font" : "2x font")
+                << screen.dpr << screen.dpi << factor;
+        }
     }
 }
 
