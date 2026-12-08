@@ -499,6 +499,7 @@ class tst_Compass : public QObject
 
 private Q_SLOTS:
     void textSizeFollowsTheWidgetFont();
+    void readoutFollowsTheWidgetFont_data();
     void readoutFollowsTheWidgetFont();
     void labelsNeverDroppedWithALargerFont_data();
     void labelsNeverDroppedWithALargerFont();
@@ -882,28 +883,51 @@ void tst_Compass::textSizeFollowsTheWidgetFont()
     QVERIFY2(grows, "the cardinals are nowhere larger with the 2x font");
 }
 
-// #64: the readout follows the widget font, within its pod. From sizeHint() up to 700 px (every 5 px), with the
-// application font 1.5 and 2 times larger, against the application font at the same side: the point size of the
-// readout (test hook) is never smaller and, where the font has the glyphs of the readout, larger at some side. Where it
-// has not, Qt draws boxes wider than digits, which fill the pod already with the application font (option (i) of #64)
+void tst_Compass::readoutFollowsTheWidgetFont_data()
+{
+    QTest::addColumn<QString>("fontName");
+    QTest::addColumn<double>("factor");
+    for (const char *font : {"application", "test font"}) {
+        for (const double factor : {1.5, 2.0}) {
+            QTest::addRow("%s, %gx", font, factor) << QString::fromLatin1(font) << factor;
+        }
+    }
+}
+
+// #64: the readout follows the widget font, within its pod. From sizeHint() up to 700 px (every 5 px), with the font
+// 1.5 and 2 times larger, against the same compass with the font at the size of the application font, at the same side:
+// the point size of the readout (test hook) is never smaller and, where the font has the glyphs of the digits, larger
+// at some side. Where it has not, Qt draws boxes wider than digits, which fill the pod already at the size of the
+// application font (option (i) of #64). The test font (tests/fonts) has the digits and the minus also where no font is
+// installed; its degree sign is a box
 void tst_Compass::readoutFollowsTheWidgetFont()
 {
-    for (const double factor : {1.5, 2.0}) {
-        Compass one;
-        Compass larger;
-        larger.setFont(FontTest::scaledFont(factor));
-        const bool glyphs = FontTest::glyphsInFont(larger.font(), {QStringLiteral("0123456789-°")});
-        bool grows = !glyphs;
-        for (int side = one.sizeHint().width(); side <= 700; side += 5) {
-            const CompassCardLayout base = layoutAtSide(one, side);
-            const CompassCardLayout grown = layoutAtSide(larger, side);
-            QVERIFY2(grown.readoutPt >= base.readoutPt,
-                     qPrintable(QStringLiteral("%1x font, side %2: readout %3 pt, %4 pt with the larger font")
-                                    .arg(factor).arg(side).arg(base.readoutPt).arg(grown.readoutPt)));
-            grows = grows || grown.readoutPt > base.readoutPt;
-        }
-        QVERIFY2(grows, qPrintable(QStringLiteral("the readout is nowhere larger with the %1x font").arg(factor)));
+    QFETCH(QString, fontName);
+    QFETCH(double, factor);
+    QFont base = QApplication::font();
+    if (fontName == QLatin1String("test font")) {
+        QString error;
+        base = ReadoutTest::readoutTestFont(&error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
     }
+    QFont scaled = base;
+    scaled.setPixelSize(static_cast<int>(std::lround(factor * QFontInfo(base).pixelSize())));
+    if (fontName == QLatin1String("application")) scaled = FontTest::scaledFont(factor);
+    Compass one;
+    if (fontName != QLatin1String("application")) one.setFont(base);
+    Compass larger;
+    larger.setFont(scaled);
+    const bool glyphs = FontTest::glyphsInFont(larger.font(), {QStringLiteral("0123456789-")});
+    bool grows = !glyphs;
+    for (int side = one.sizeHint().width(); side <= 700; side += 5) {
+        const CompassCardLayout before = layoutAtSide(one, side);
+        const CompassCardLayout grown = layoutAtSide(larger, side);
+        QVERIFY2(grown.readoutPt >= before.readoutPt,
+                 qPrintable(QStringLiteral("side %1: readout %2 pt, %3 pt with the larger font")
+                                .arg(side).arg(before.readoutPt).arg(grown.readoutPt)));
+        grows = grows || grown.readoutPt > before.readoutPt;
+    }
+    QVERIFY2(grows, "the readout is nowhere larger with the larger font");
 }
 
 void tst_Compass::labelsNeverDroppedWithALargerFont_data() { addLargerFontRows(); }
