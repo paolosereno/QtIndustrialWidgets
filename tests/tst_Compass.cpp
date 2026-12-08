@@ -1920,23 +1920,30 @@ void tst_Compass::widgetFontAcrossADpiChange_data()
     }
 }
 
-// FontDpi::checkWidgetFontAcrossDpiChange(), with each widget drawn twice and its first drawing discarded (decision of
+// FontDpi::checkWidgetFontAcrossDpiChange(), with a drawing of each widget discarded before the comparison (decision of
 // the maintainer, #64). Measured cause: in a process, the first drawing of a glyph drawn unrotated (the "N" of the card,
 // which Qt takes from its glyph cache) at a size not drawn before differs from the later drawings in its antialiasing,
-// by up to 6 levels of 255 (317 device px of the "N" at 560 px, DPR 1.5, DPI 144, 2x font). Whichever of the two
-// widgets draws it first differs; drawn again, the two are equal. The card is kept in a pixmap, so the second drawing
-// draws it again: the dial colour is changed and restored, which drops that pixmap. The comparison stays exact
+// by up to 6 levels of 255 (317 device px of the "N" at 560 px, DPR 1.5, DPI 144, 2x font): whichever of the two
+// widgets draws it first differs. Where no font is installed, the box that Qt draws for the "N" can also be 1 device px
+// off in the next drawing (300 px, DPR 1.5, DPI 144, other font); from the drawing after it the two widgets are equal.
+// The card is kept in a pixmap: changing and restoring the dial colour drops it, so that each render below draws the
+// card again. After the drawing on show (and, for the moved widget, on the new screen), each widget draws its card
+// once more and that drawing is discarded; the next drawings are compared, exactly
 void tst_Compass::widgetFontAcrossADpiChange()
 {
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     QFETCH(double, factor);
     const QFont font = factor == 0.0 ? compassOtherFont() : FontTest::scaledFont(factor);
-    const auto drawAgain = [](Compass &c) {
-        (void)FontTest::render(c); // the first drawing, discarded
+    const auto dropTheCard = [](Compass &c) {
         const QColor dial = c.dialColor();
         c.setDialColor(dial.lighter(150));
         c.setDialColor(dial);
+    };
+    const auto drawAgain = [&](Compass &c) {
+        dropTheCard(c);
+        (void)FontTest::render(c); // discarded
+        dropTheCard(c);
     };
     for (const FontDpi::Case<Compass> &c : fontDpiCases()) {
         std::vector<std::unique_ptr<QWidget>> windows;
