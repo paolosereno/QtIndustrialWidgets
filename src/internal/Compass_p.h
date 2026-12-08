@@ -66,15 +66,17 @@ struct CompassFlag {
 struct CompassLayoutCache {
     QFont font;
     double dpi{0.0};
+    double fontScale{0.0}; // #64: of the font to the application font, at that DPI
     std::map<int, CompassCardLayout> layouts;
     std::map<double, QRectF> readoutInks;
 
-    // Drops what was measured with another font or DPI
-    void use(const QFont &widgetFont, double logicalDpi)
+    // Drops what was measured with another font, DPI or font scale
+    void use(const QFont &widgetFont, double logicalDpi, double scale)
     {
-        if (font != widgetFont || dpi != logicalDpi || layouts.size() > 512) {
+        if (font != widgetFont || dpi != logicalDpi || fontScale != scale || layouts.size() > 512) {
             font = widgetFont;
             dpi = logicalDpi;
+            fontScale = scale;
             layouts.clear();
             readoutInks.clear();
         }
