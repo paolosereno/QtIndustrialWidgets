@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/Compass.h>
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "ReadoutTestUtils.h"
 #include "ScreenChangeTestUtils.h"
@@ -393,21 +394,34 @@ bool labelGlyphsDrawn(const QFont &font)
     return std::all_of(chars.cbegin(), chars.cend(), [&](QChar ch) { return fm.inFont(ch); });
 }
 
-// #226: the fonts of the minimum-size tests
+// #226: the fonts of the minimum-size tests. #64: also the application font 1.5 and 2 times larger (rule (b)), on
+// square widgets and on wide and tall ones (the card takes the shorter side)
 void addMinimumRows()
 {
     QTest::addColumn<QString>("fontName");
     QTest::addColumn<int>("offset");
-    for (const char *font : {"application", "test font", "other font"}) {
+    QTest::addColumn<QString>("shape");
+    for (const char *font : {"application", "test font", "other font", "1.5x font", "2x font"}) {
         for (int offset : sideGrid()) {
             QTest::newRow(qPrintable(QStringLiteral("%1, minimum + %2").arg(QLatin1String(font)).arg(offset)))
-                << QString::fromLatin1(font) << offset;
+                << QString::fromLatin1(font) << offset << QStringLiteral("square");
+        }
+    }
+    for (const char *font : {"1.5x font", "2x font"}) {
+        for (const char *shape : {"wide", "tall"}) {
+            for (int offset : {0, 5, 21, 55, 144, 300}) {
+                QTest::newRow(qPrintable(QStringLiteral("%1, %2, minimum + %3").arg(QLatin1String(font))
+                                             .arg(QLatin1String(shape)).arg(offset)))
+                    << QString::fromLatin1(font) << offset << QString::fromLatin1(shape);
+            }
         }
     }
 }
 
-// The compass of a minimum-size row: the font set, resized to its minimumSizeHint() + \a offset (square)
-bool setUpMinimumRow(Compass &c, const QString &fontName, int offset, QString *error)
+// The compass of a minimum-size row: the font set, resized to its minimumSizeHint() + \a offset, square or (#64)
+// \a shape "wide" (twice as wide as tall) or "tall" (twice as tall as wide)
+bool setUpMinimumRow(Compass &c, const QString &fontName, int offset, QString *error,
+                     const QString &shape = QStringLiteral("square"))
 {
     if (fontName == QLatin1String("test font")) {
         const QFont f = ReadoutTest::readoutTestFont(error);
@@ -415,11 +429,67 @@ bool setUpMinimumRow(Compass &c, const QString &fontName, int offset, QString *e
         c.setFont(f);
     } else if (fontName == QLatin1String("other font")) {
         c.setFont(compassOtherFont());
+    } else if (fontName == QLatin1String("1.5x font")) {
+        c.setFont(FontTest::scaledFont(1.5));
+    } else if (fontName == QLatin1String("2x font")) {
+        c.setFont(FontTest::scaledFont(2.0));
     }
     const QSize minimum = c.minimumSizeHint();
     const int side = std::max(minimum.width(), minimum.height()) + offset;
-    c.resize(side, side);
+    if (shape == QLatin1String("wide")) {
+        c.resize(2 * side, side);
+    } else if (shape == QLatin1String("tall")) {
+        c.resize(side, 2 * side);
+    } else {
+        c.resize(side, side);
+    }
     return true;
+}
+
+// #64: the layout of the card of \a c drawn at \a side x \a side (test hook)
+CompassCardLayout layoutAtSide(Compass &c, int side)
+{
+    c.resize(side, side);
+    renderCompass(c);
+    return internal::CompassTestAccess::cardLayout(c);
+}
+
+// #64: the angles of the labels of a layout
+std::vector<int> labelAngles(const CompassCardLayout &layout)
+{
+    std::vector<int> angles;
+    for (const auto &label : layout.labels) angles.push_back(label.angle);
+    return angles;
+}
+
+// #64: the rows of the tests against the application font: a widget font 1.5 and 2 times larger
+void addLargerFontRows()
+{
+    QTest::addColumn<double>("factor");
+    QTest::addRow("1.5x font") << 1.5;
+    QTest::addRow("2x font") << 2.0;
+}
+
+// #64: the sides from minimumSizeHint() of \a c up: every side to 400 px, then every 5 px to 700
+std::vector<int> sidesFromTheMinimumUp(const Compass &c)
+{
+    std::vector<int> sides;
+    for (int side = c.minimumSizeHint().width(); side <= 700; side += side < 400 ? 1 : 5) sides.push_back(side);
+    return sides;
+}
+
+// #64: \a check(side, layout with the application font, layout with the font \a factor times larger) at each side
+// from minimumSizeHint() of the compass with the larger font up
+void compareWithTheApplicationFont(double factor,
+                                   const std::function<void(int, const CompassCardLayout &, const CompassCardLayout &)> &check)
+{
+    Compass one;
+    Compass larger;
+    larger.setFont(FontTest::scaledFont(factor));
+    for (const int side : sidesFromTheMinimumUp(larger)) {
+        check(side, layoutAtSide(one, side), layoutAtSide(larger, side));
+        if (QTest::currentTestFailed()) return;
+    }
 }
 } // namespace
 
@@ -428,7 +498,12 @@ class tst_Compass : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void textSizeIgnoresWidgetFontSize();
+    void textSizeFollowsTheWidgetFont();
+    void readoutFollowsTheWidgetFont();
+    void labelsNeverDroppedWithALargerFont_data();
+    void labelsNeverDroppedWithALargerFont();
+    void textsNeverSmallerWithALargerFont_data();
+    void textsNeverSmallerWithALargerFont();
     void initTestCase();
     void init();
     void defaultValues();
@@ -477,6 +552,10 @@ private Q_SLOTS:
     void minimumFollowsTheDpiBeforeARepaint();
     void minimumFollowsTheScreen_data();
     void minimumFollowsTheScreen();
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
 };
 
 void tst_Compass::initTestCase()
@@ -776,25 +855,98 @@ void tst_Compass::nanAndInfinityResilience()
     QVERIFY(!pixNorth.isNull());
 }
 
-// #51: this widget follows rule (a): its texts take family and style from the widget font, their
-// size from the widget geometry, until its layout makes room for larger text. A widget font twice
-// as large leaves the tallest glyph drawn in textColor unchanged
-void tst_Compass::textSizeIgnoresWidgetFontSize()
+// #64: rule (b) of #51, criterion of the maintainer: from 560 px of side up (every side to 600, then every 20 px to
+// 900), with the application font 2 times larger, against the same compass with the application font at the same side,
+// the point size of the cardinals (test hook) is never smaller and larger at some side; where the font has the glyphs
+// of N, E, S, W, it is at least 1.5 times as large at every side. Below 560 px the radial room between the centre of the
+// labels and the circle of the major ticks does not let the cardinals grow that much (docs/widgets.md); there only
+// textsNeverSmallerWithALargerFont applies. Where the font has no glyphs Qt draws boxes, and only the weaker property is
+// required (option (i) of #64)
+void tst_Compass::textSizeFollowsTheWidgetFont()
 {
-    auto make = [](const QFont *font) {
-        auto g = std::make_unique<Compass>();
-        if (font) g->setFont(*font);
-        g->setDigitalReadoutVisible(false);
-        g->resize(300, 300);
-        return g;
-    };
-    auto standard = make(nullptr);
-    const QFont doubled = FontTest::doubledFont();
-    auto large = make(&doubled);
-    const int base = FontTest::textGlyphHeight(*standard);
-    const int grown = FontTest::textGlyphHeight(*large);
-    QVERIFY2(base > 0, "no text drawn in textColor");
-    QVERIFY2(grown == base, qPrintable(QStringLiteral("tallest glyph %1 px with the default font, %2 px with a font twice as large").arg(base).arg(grown)));
+    Compass one;
+    Compass larger;
+    larger.setFont(FontTest::scaledFont(2.0));
+    const bool glyphs = FontTest::glyphsInFont(larger.font(), {QStringLiteral("NESW")});
+    bool grows = false;
+    for (int side = 560; side <= 900; side += side < 600 ? 1 : 20) {
+        const CompassCardLayout base = layoutAtSide(one, side);
+        const CompassCardLayout grown = layoutAtSide(larger, side);
+        const QString where = QStringLiteral("side %1 (DPR %2): cardinals %3 pt, %4 pt with the 2x font")
+                                  .arg(side).arg(one.devicePixelRatioF()).arg(base.cardinalPt, 0, 'f', 3)
+                                  .arg(grown.cardinalPt, 0, 'f', 3);
+        QVERIFY2(grown.cardinalPt >= base.cardinalPt, qPrintable(where));
+        grows = grows || grown.cardinalPt > base.cardinalPt;
+        if (glyphs) QVERIFY2(grown.cardinalPt >= 1.5 * base.cardinalPt, qPrintable(where));
+    }
+    QVERIFY2(grows, "the cardinals are nowhere larger with the 2x font");
+}
+
+// #64: the readout follows the widget font, within its pod. From sizeHint() up to 700 px (every 5 px), with the
+// application font 1.5 and 2 times larger, against the application font at the same side: the point size of the
+// readout (test hook) is never smaller and, where the font has the glyphs of the readout, larger at some side. Where it
+// has not, Qt draws boxes wider than digits, which fill the pod already with the application font (option (i) of #64)
+void tst_Compass::readoutFollowsTheWidgetFont()
+{
+    for (const double factor : {1.5, 2.0}) {
+        Compass one;
+        Compass larger;
+        larger.setFont(FontTest::scaledFont(factor));
+        const bool glyphs = FontTest::glyphsInFont(larger.font(), {QStringLiteral("0123456789-°")});
+        bool grows = !glyphs;
+        for (int side = one.sizeHint().width(); side <= 700; side += 5) {
+            const CompassCardLayout base = layoutAtSide(one, side);
+            const CompassCardLayout grown = layoutAtSide(larger, side);
+            QVERIFY2(grown.readoutPt >= base.readoutPt,
+                     qPrintable(QStringLiteral("%1x font, side %2: readout %3 pt, %4 pt with the larger font")
+                                    .arg(factor).arg(side).arg(base.readoutPt).arg(grown.readoutPt)));
+            grows = grows || grown.readoutPt > base.readoutPt;
+        }
+        QVERIFY2(grows, qPrintable(QStringLiteral("the readout is nowhere larger with the %1x font").arg(factor)));
+    }
+}
+
+void tst_Compass::labelsNeverDroppedWithALargerFont_data() { addLargerFontRows(); }
+
+// #64 (decision of the maintainer): a larger widget font never removes a label that the application font shows at the
+// same side. With the application font 1.5 and 2 times larger, from minimumSizeHint() up (sidesFromTheMinimumUp()), the
+// labels drawn (test hook) include those drawn with the application font
+void tst_Compass::labelsNeverDroppedWithALargerFont()
+{
+    QFETCH(double, factor);
+    compareWithTheApplicationFont(factor, [](int side, const CompassCardLayout &base, const CompassCardLayout &grown) {
+        const std::vector<int> shown = labelAngles(grown);
+        for (const int angle : labelAngles(base)) {
+            QVERIFY2(std::find(shown.begin(), shown.end(), angle) != shown.end(),
+                     qPrintable(QStringLiteral("side %1: the label at %2 degrees is drawn with the application font, "
+                                               "not with the larger one").arg(side).arg(angle)));
+        }
+    });
+}
+
+void tst_Compass::textsNeverSmallerWithALargerFont_data() { addLargerFontRows(); }
+
+// #64: a larger widget font never makes a text smaller (decision of the maintainer). With the application font 1.5 and
+// 2 times larger, from minimumSizeHint() up (sidesFromTheMinimumUp()), against the application font at the same side
+// (test hook): every kind of label drawn with both is at least as large, and so is the readout
+void tst_Compass::textsNeverSmallerWithALargerFont()
+{
+    QFETCH(double, factor);
+    compareWithTheApplicationFont(factor, [](int side, const CompassCardLayout &base, const CompassCardLayout &grown) {
+        const QString where = QStringLiteral("side %1: cardinals %2 / %3 pt, intercardinals %4 / %5 pt, numbers %6 / "
+                                             "%7 pt, readout %8 / %9 pt with the font at 1x / larger")
+                                  .arg(side).arg(base.cardinalPt).arg(grown.cardinalPt).arg(base.intercardinalPt)
+                                  .arg(grown.intercardinalPt).arg(base.numberPt).arg(grown.numberPt).arg(base.readoutPt)
+                                  .arg(grown.readoutPt);
+        QVERIFY2(grown.cardinalPt >= base.cardinalPt, qPrintable(where));
+        if (base.intercardinals && grown.intercardinals) {
+            QVERIFY2(grown.intercardinalPt >= base.intercardinalPt, qPrintable(where));
+        }
+        if (base.numbers != CompassCardLayout::Numbers::None && grown.numbers != CompassCardLayout::Numbers::None) {
+            QVERIFY2(grown.numberPt >= base.numberPt, qPrintable(where));
+        }
+        QVERIFY2(grown.readoutPt >= base.readoutPt, qPrintable(where));
+    });
 }
 
 // #151: NaN and ±Inf have no direction: heading() and courseDeviation() are NaN, headingChanged(NaN) is emitted
@@ -1191,9 +1343,10 @@ void tst_Compass::ringLabelsClearFromMinimumUp()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     if (!labelGlyphsDrawn(c.font())) {
         QIW_SKIP("no glyphs for the labels in this font: checked on the layout by ringLabelsClearOnTheLayout (#226)");
     }
@@ -1208,9 +1361,10 @@ void tst_Compass::readoutFitsThePodFromMinimumUp()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     const Card card = cardOf(c, c.devicePixelRatioF());
     const QRectF pod = podInterior(c, card);
     for (const double heading : {widestHeading(c, card), kNaN}) {
@@ -1260,9 +1414,10 @@ void tst_Compass::flagClearOfRingAndPodFromMinimumUp()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     const QVector<QPoint> ink = cardInk(c);
     const Card card = cardOf(c, c.devicePixelRatioF());
 
@@ -1381,9 +1536,10 @@ void tst_Compass::ringLabelsClearOnTheLayout()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     checkLayoutClear(c);
 }
 
@@ -1396,9 +1552,10 @@ void tst_Compass::textContainersReserveTheRasterMargin()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     c.setHeading(kNaN); // the flag is laid out when it is drawn
     renderCompass(c);
     // The documented value (docs/widgets.md, approved by the maintainer): the checks below use the constant
@@ -1604,9 +1761,10 @@ void tst_Compass::labelsDrawnAsLaidOut()
 {
     QFETCH(QString, fontName);
     QFETCH(int, offset);
+    QFETCH(QString, shape);
     Compass c;
     QString error;
-    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error), qPrintable(error));
+    QVERIFY2(setUpMinimumRow(c, fontName, offset, &error, shape), qPrintable(error));
     if (!labelGlyphsDrawn(c.font())) {
         QIW_SKIP("no glyphs for the labels in this font: checked on the layout by layoutThinsInOrder (#226)");
     }
@@ -1725,6 +1883,50 @@ void tst_Compass::minimumFollowsTheScreen()
     ScreenChange::checkScreenChange<Compass>([](Compass &) {}, dpr, dpi, &minimumChanged);
     if (QTest::currentTestFailed()) return;
     QCOMPARE(minimumChanged, dpi != 96);
+}
+
+// #227, #64: the compass sizes its texts by the ratio of its font to the application font at its own logical DPI: at
+// 300 px (the application font fits as preferred) and at 560 px (the 2x font grows the cardinals 1.5 times)
+static std::vector<FontDpi::Case<Compass>> fontDpiCases()
+{
+    return {
+        {"300 px", QSize(300, 300), [](Compass &c) { c.setHeading(45.0); }},
+        {"560 px", QSize(560, 560), [](Compass &c) { c.setHeading(45.0); }},
+    };
+}
+
+void tst_Compass::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+void tst_Compass::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_Compass::widgetFontAcrossADpiChange_data()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<double>("factor"); // 0: compassOtherFont(), else the application font that many times larger
+    for (const double factor : {0.0, 2.0}) {
+        const char *font = factor == 0.0 ? "other font" : "2x font";
+        QTest::addRow("DPI 120, %s", font) << 1.0 << 120 << factor;
+        QTest::addRow("DPI 144, %s", font) << 1.0 << 144 << factor;
+        QTest::addRow("DPR 1.5, DPI 144, %s", font) << 1.5 << 144 << factor;
+    }
+}
+
+void tst_Compass::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(double, factor);
+    const QFont font = factor == 0.0 ? compassOtherFont() : FontTest::scaledFont(factor);
+    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi, &font);
 }
 
 QTEST_MAIN(tst_Compass)
