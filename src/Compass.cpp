@@ -344,7 +344,8 @@ bool flagTextFitsAt(const QRectF &flag, const QFont &widgetFont, int pixelSize, 
 
 // The flag of a widget whose centre is \a centre, measured on \a device. "HDG" at 0.6 of the flag height, or the
 // largest pixel size that fits the flag, never below 7 pt, the smallest text of the library (#226): the text grows in
-// whole pixels and the flag in fractions, so a size that fits at one side could stick out at a larger one
+// whole pixels and the flag in fractions, so a size that fits at one side could stick out at a larger one. Not scaled
+// by the widget font (#64, decision of the maintainer): the flag does not follow the font, and the text fills it
 CompassFlag headingFailureFlag(const QFont &widgetFont, const CardGeometry &geometry, const QPointF &centre,
                                const QPaintDevice *device)
 {

@@ -40,6 +40,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   the labels, the value and the unit grow where the layout has room, never smaller, and `minimumSizeHint()` can
   change either way (default gauge, 2× font: 125 → 113); check layouts that hold a gauge with a larger font. See
   [RadialGauge](docs/widgets.md#radialgauge).
+- **`Compass`: the card texts follow the size of the widget font** (#64): with a font larger than the application font,
+  the ring labels grow where the card has room (from about 400 px of side) and the readout grows within its pod; no
+  label is dropped and no text is smaller than with the application font; `minimumSizeHint()` does not change. Check
+  layouts that hold a compass with a larger font. See [Compass](docs/widgets.md#compass).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -97,6 +101,9 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`RadialGauge`: the texts follow the size of the widget font** (#64, rule (b) of #51): labels, value and unit scale
   with the ratio to the application font where the ends of the scale, the pivot and the display keep their room, and
   no text is ever smaller than with the application font. See [RadialGauge](docs/widgets.md#radialgauge).
+- **`Compass`: the card texts follow the size of the widget font** (#64, rule (b) of #51): ring labels and readout scale
+  with the ratio to the application font within the room of the card; a larger font keeps every label and never makes a
+  text smaller. See [Compass](docs/widgets.md#compass).
 
 ### Fixed
 - **`RadialGauge`: the scale labels keep off the ticks and the pivot** (#290): near the minimum size they touched the
