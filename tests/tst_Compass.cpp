@@ -1920,13 +1920,44 @@ void tst_Compass::widgetFontAcrossADpiChange_data()
     }
 }
 
+// FontDpi::checkWidgetFontAcrossDpiChange(), with each widget drawn twice and its first drawing discarded (decision of
+// the maintainer, #64). Measured cause: in a process, the first drawing of a glyph drawn unrotated (the "N" of the card,
+// which Qt takes from its glyph cache) at a size not drawn before differs from the later drawings in its antialiasing,
+// by up to 6 levels of 255 (317 device px of the "N" at 560 px, DPR 1.5, DPI 144, 2x font). Whichever of the two
+// widgets draws it first differs; drawn again, the two are equal. The card is kept in a pixmap, so the second drawing
+// draws it again: the dial colour is changed and restored, which drops that pixmap. The comparison stays exact
 void tst_Compass::widgetFontAcrossADpiChange()
 {
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     QFETCH(double, factor);
     const QFont font = factor == 0.0 ? compassOtherFont() : FontTest::scaledFont(factor);
-    FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi, &font);
+    const auto drawAgain = [](Compass &c) {
+        (void)FontTest::render(c); // the first drawing, discarded
+        const QColor dial = c.dialColor();
+        c.setDialColor(dial.lighter(150));
+        c.setDialColor(dial);
+    };
+    for (const FontDpi::Case<Compass> &c : fontDpiCases()) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        // Given the font at 96 DPI and drawn there, then on the new screen
+        auto *moved = FontDpi::makeWidget(windows, c, 1.0, 96, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+        (void)moved->minimumSizeHint();
+        (void)FontTest::render(*moved);
+        moved->fakeDpr = dpr;
+        moved->fakeDpi = dpi;
+        QCOMPARE(moved->logicalDpiY(), dpi);
+        moved->repaint();
+        // Given the font on the new screen
+        auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(fresh->window()));
+        drawAgain(*moved);
+        drawAgain(*fresh);
+        FontDpi::compareWidgets(*fresh, *moved,
+                                QStringLiteral("%1, font set before the DPI change").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
+    }
 }
 
 QTEST_MAIN(tst_Compass)
