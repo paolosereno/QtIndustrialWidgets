@@ -9,6 +9,7 @@
 #include "ReadoutInkTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "internal/CircularBargraphTestAccess.h"
+#include "internal/RasterMargin.h"
 
 #include <memory>
 #include "internal/CircularBargraphSegments.h"
@@ -25,6 +26,7 @@
 #include <vector>
 
 using namespace QtIndustrialWidgets;
+using internal::kRasterMargin; // the rasterization margin of the widgets (#226, docs/widgets.md)
 
 namespace {
 
@@ -281,16 +283,21 @@ QString inkOutsidePod(const QVector<QPoint> &ink, const Pod &pod)
         .arg(outside).arg(ink.size()).arg(pod.radius, 0, 'f', 1).arg(farthest, 0, 'f', 1);
 }
 
-// The sizes from the smallest supported one, minimumSizeHint() (from the widget font), up
+// #64: the widget font of a row: the application font, or the application font 1.5 or 2 times larger (rule (b))
+QFont rowFont(const QString &fontName)
+{
+    if (fontName == QLatin1String("1.5x font")) return FontTest::scaledFont(1.5);
+    if (fontName == QLatin1String("2x font")) return FontTest::scaledFont(2.0);
+    return QApplication::font();
+}
+
+// The sizes from the smallest supported one, minimumSizeHint() (from the widget font), up. #64: also with the
+// application font 1.5 and 2 times larger, on square widgets and, at some of the sizes, on wide and tall ones (the
+// dial takes the shorter side)
 void addReadoutRows(bool stateOnly)
 {
-    const int minimum = CircularBargraph().minimumSizeHint().width();
-    QVector<int> sides;
-    for (const int side : {minimum, minimum + 1, minimum + 2, minimum + 4, minimum + 6, 60, 80, 120, 260, 400}) {
-        if (side >= minimum && !sides.contains(side)) {
-            sides.push_back(side);
-        }
-    }
+    QTest::addColumn<QString>("fontName");
+    QTest::addColumn<QString>("shape");
     QTest::addColumn<int>("side");
     QTest::addColumn<double>("maximum");
     QTest::addColumn<int>("precision");
@@ -310,29 +317,69 @@ void addReadoutRows(bool stateOnly)
                            {"underrange -inf", 100.0, 1, -inf},
                            {"overrange wide", 10000.0, 2, 12000.0}};
     const Case valid[] = {{"valid", 100.0, 1, 50.0}, {"valid wide", 10000.0, 2, 10000.0}};
-    for (const int side : sides) {
-        // A long unit does not fit in the smaller pods and is left out there
-        for (const QString &unit : {QString(), QStringLiteral("%"), QStringLiteral("rpm x1000")}) {
-            const char *u = unit.isEmpty() ? "no unit" : (unit.size() == 1 ? "unit" : "long unit");
-            for (const Case &c : states) {
-                QTest::addRow("%d px, %s, %s", side, u, c.name) << side << c.maximum << c.precision << c.value << unit;
+    for (const char *font : {"application", "1.5x font", "2x font"}) {
+        CircularBargraph probe;
+        probe.setFont(rowFont(QString::fromLatin1(font)));
+        const int minimum = probe.minimumSizeHint().width();
+        for (const char *shape : {"square", "wide", "tall"}) {
+            const bool square = qstrcmp(shape, "square") == 0;
+            if (!square && qstrcmp(font, "application") == 0) {
+                continue;
             }
-            if (!stateOnly) {
-                for (const Case &c : valid) {
-                    QTest::addRow("%d px, %s, %s", side, u, c.name) << side << c.maximum << c.precision << c.value << unit;
+            QVector<int> sides;
+            const std::vector<int> grid = square ? std::vector<int>{minimum, minimum + 1, minimum + 2, minimum + 4,
+                                                                    minimum + 6, 60, 80, 120, 260, 400}
+                                                 : std::vector<int>{minimum, minimum + 5, 120, 400};
+            for (const int side : grid) {
+                if (side >= minimum && !sides.contains(side)) {
+                    sides.push_back(side);
+                }
+            }
+            const QString prefix = qstrcmp(font, "application") == 0
+                ? QString()
+                : QStringLiteral("%1, %2, ").arg(QLatin1String(font), QLatin1String(shape));
+            for (const int side : sides) {
+                // A long unit does not fit in the smaller pods and is left out there
+                for (const QString &unit : {QString(), QStringLiteral("%"), QStringLiteral("rpm x1000")}) {
+                    const char *u = unit.isEmpty() ? "no unit" : (unit.size() == 1 ? "unit" : "long unit");
+                    const auto addRow = [&](const Case &c) {
+                        QTest::newRow(qPrintable(QStringLiteral("%1%2 px, %3, %4").arg(prefix).arg(side)
+                                                     .arg(QLatin1String(u), QLatin1String(c.name))))
+                            << QString::fromLatin1(font) << QString::fromLatin1(shape) << side << c.maximum
+                            << c.precision << c.value << unit;
+                    };
+                    for (const Case &c : states) {
+                        addRow(c);
+                    }
+                    if (!stateOnly) {
+                        for (const Case &c : valid) {
+                            addRow(c);
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-void prepareReadout(CircularBargraph &b, int side, double maximum, int precision, double value, const QString &unit)
+// The bargraph of a readout row: \a side x \a side, or (#64) twice as wide or twice as tall, with the font of the row
+void prepareReadout(CircularBargraph &b, int side, double maximum, int precision, double value, const QString &unit,
+                    const QString &fontName = QStringLiteral("application"), const QString &shape = QStringLiteral("square"))
 {
+    if (fontName != QLatin1String("application")) {
+        b.setFont(rowFont(fontName));
+    }
     b.setRange(0.0, maximum);
     b.setPrecision(precision);
     b.setUnit(unit);
     b.setValue(value);
-    b.resize(side, side);
+    if (shape == QLatin1String("wide")) {
+        b.resize(2 * side, side);
+    } else if (shape == QLatin1String("tall")) {
+        b.resize(side, 2 * side);
+    } else {
+        b.resize(side, side);
+    }
 }
 
 // The ink rows split at their largest vertical gap (more than one row): the value line above, the unit below
@@ -398,6 +445,18 @@ std::vector<int> sidesFrom(int from)
     return sides;
 }
 
+// #64: the ink boxes of a line of the readout as laid out (test hook), in logical px of the widget: its text, from the
+// metrics of its font on \a device (tightBoundingRect()), and its triangle
+std::vector<QRectF> lineInk(const CircularBargraphReadoutLine &line, const QPaintDevice *device)
+{
+    std::vector<QRectF> boxes;
+    if (!line.triangle.isEmpty()) boxes.push_back(line.triangle);
+    if (!line.text.isEmpty()) {
+        boxes.push_back(QFontMetricsF(line.font, device).tightBoundingRect(line.text).translated(line.origin));
+    }
+    return boxes;
+}
+
 // #64: the height of the glyphs of a line of the readout (tightBoundingRect() of its text, logical px)
 double glyphHeight(const CircularBargraphReadoutLine &line, const QPaintDevice *device)
 {
@@ -449,6 +508,8 @@ private Q_SLOTS:
     void readoutFollowsTheWidgetFont();
     void textsNeverSmallerWithALargerFont_data();
     void textsNeverSmallerWithALargerFont();
+    void readoutLaidOutInsideThePod_data();
+    void readoutLaidOutInsideThePod();
     void defaultValues();
     void settersAndClamping();
     void signalEmission();
@@ -1443,6 +1504,52 @@ void tst_CircularBargraph::textsNeverSmallerWithALargerFont()
     }
 }
 
+void tst_CircularBargraph::readoutLaidOutInsideThePod_data()
+{
+    addReadoutRows(false);
+}
+
+// #167, #64: the readout as laid out (test hook), from the metrics of its fonts (tightBoundingRect()): every corner of
+// each ink box of each line (text, triangle) lies inside the pod, kRasterMargin from its rim, and the value line and the unit line do not
+// overlap. In the rows of addReadoutRows(), with the application font and with fonts 1.5 and 2 times larger
+void tst_CircularBargraph::readoutLaidOutInsideThePod()
+{
+    QFETCH(QString, fontName);
+    QFETCH(QString, shape);
+    QFETCH(int, side);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, value);
+    QFETCH(QString, unit);
+    CircularBargraph b;
+    prepareReadout(b, side, maximum, precision, value, unit, fontName, shape);
+    (void)b.grab();
+    const CircularBargraphReadout r = internal::CircularBargraphTestAccess::readout(b);
+    if (!r.visible) {
+        QVERIFY2(b.valueState() == CircularBargraph::ValueState::Valid, "only a valid readout may be left out");
+        return;
+    }
+    const std::vector<QRectF> valueInk = lineInk(r.value, &b);
+    const std::vector<QRectF> unitInk = lineInk(r.unit, &b);
+    std::vector<QRectF> all = valueInk;
+    all.insert(all.end(), unitInk.begin(), unitInk.end());
+    for (const QRectF &box : all) {
+        for (const QPointF &p : {box.topLeft(), box.topRight(), box.bottomLeft(), box.bottomRight()}) {
+            const double reach = std::hypot(p.x() - r.podCentre.x(), p.y() - r.podCentre.y());
+            QVERIFY2(reach <= r.podRadius - kRasterMargin,
+                     qPrintable(QStringLiteral("\"%1\" / \"%2\": a corner of an ink box at %3 px from the centre, pod "
+                                               "radius %4 px")
+                                    .arg(r.value.text, r.unit.text).arg(reach).arg(r.podRadius)));
+        }
+    }
+    for (const QRectF &v : valueInk) {
+        for (const QRectF &u : unitInk) {
+            QVERIFY2(!v.intersects(u), qPrintable(QStringLiteral("the value line (bottom %1) overlaps the unit line "
+                                                                 "(top %2)").arg(v.bottom()).arg(u.top())));
+        }
+    }
+}
+
 void tst_CircularBargraph::stateIndicatorInsideThePod_data()
 {
     addReadoutRows(true);
@@ -1451,15 +1558,18 @@ void tst_CircularBargraph::stateIndicatorInsideThePod_data()
 // #167: Invalid ("---"), Overrange and Underrange (the triangle) always show their indicator, inside the pod
 // well, at every size from the smallest supported one up: the segments alone do not tell an invalid input from a
 // valid one at the minimum
+// #64: also with the application font 1.5 and 2 times larger, on square, wide and tall widgets (addReadoutRows())
 void tst_CircularBargraph::stateIndicatorInsideThePod()
 {
+    QFETCH(QString, fontName);
+    QFETCH(QString, shape);
     QFETCH(int, side);
     QFETCH(double, maximum);
     QFETCH(int, precision);
     QFETCH(double, value);
     QFETCH(QString, unit);
     CircularBargraph b;
-    prepareReadout(b, side, maximum, precision, value, unit);
+    prepareReadout(b, side, maximum, precision, value, unit, fontName, shape);
     const QVector<QPoint> ink = readoutInk(b);
     QVERIFY2(!ink.isEmpty(), "no state indicator drawn");
     const QString outside = inkOutsidePod(ink, podOf(b));
@@ -1473,15 +1583,18 @@ void tst_CircularBargraph::readoutNeverCoversTheSegments_data()
 
 // #167: in every state and at every size from the smallest supported one up, no readout pixel lies outside the
 // pod well (only a valid value may be left out entirely)
+// #64: also with the application font 1.5 and 2 times larger, on square, wide and tall widgets (addReadoutRows())
 void tst_CircularBargraph::readoutNeverCoversTheSegments()
 {
+    QFETCH(QString, fontName);
+    QFETCH(QString, shape);
     QFETCH(int, side);
     QFETCH(double, maximum);
     QFETCH(int, precision);
     QFETCH(double, value);
     QFETCH(QString, unit);
     CircularBargraph b;
-    prepareReadout(b, side, maximum, precision, value, unit);
+    prepareReadout(b, side, maximum, precision, value, unit, fontName, shape);
     const QString outside = inkOutsidePod(readoutInk(b), podOf(b));
     QVERIFY2(outside.isEmpty(), qPrintable(outside));
 }
@@ -1496,15 +1609,18 @@ void tst_CircularBargraph::readoutNeverBelowSevenPoints_data()
 // the number is left out (out of range, little room) the triangle alone is still at least the 7 pt one, 0.9 x the
 // cap height wide. Invalid always shows the whole "---". The 7 pt references are the same lines drawn at 7 pt
 // (sevenPointLineInk())
+// #64: also with the application font 1.5 and 2 times larger, on square, wide and tall widgets (addReadoutRows())
 void tst_CircularBargraph::readoutNeverBelowSevenPoints()
 {
+    QFETCH(QString, fontName);
+    QFETCH(QString, shape);
     QFETCH(int, side);
     QFETCH(double, maximum);
     QFETCH(int, precision);
     QFETCH(double, value);
     QFETCH(QString, unit);
     CircularBargraph b;
-    prepareReadout(b, side, maximum, precision, value, unit);
+    prepareReadout(b, side, maximum, precision, value, unit, fontName, shape);
     const QVector<QPoint> ink = readoutInk(b);
     const auto state = b.valueState();
     if (ink.isEmpty()) {
