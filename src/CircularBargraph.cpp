@@ -6,6 +6,7 @@
 
 #include "internal/CircularBargraph_p.h"
 #include "internal/CircularBargraphSegments.h"
+#include "internal/FontScale.h"
 #include "internal/NumberFormat.h"
 #include "internal/ValueClassification.h"
 
@@ -16,6 +17,7 @@
 #include <QtGui/QResizeEvent>
 #include <QtCore/QTimer>
 #include <QtCore/QElapsedTimer>
+#include <QtWidgets/QApplication>
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +35,7 @@ constexpr int kBlinkHalfPeriodMs = 250; // ~2 Hz out-of-range blink
 // #167: the readout in the pod well. The value (and its state triangle) never goes below 7 pt; the unit keeps its
 // rule (52 % of the value, at least 5.5 pt). What does not fit in the pod is left out, the unit first, then the
 // number; the state indicator ("---", the triangle) is never left out, and only a valid readout may disappear
+// #64: the floors (7 pt, 5.5 pt) do not follow the widget font; the preferred size does (rule (b), readoutFor())
 constexpr double kMinimumValuePt = 7.0;
 constexpr int kMinimumSide = 50; // floor of minimumSizeHint()
 
@@ -172,6 +175,32 @@ CircularBargraphReadoutLine lineAsDrawn(const QPaintDevice *device, const QPoint
         drawn.triangle = QRectF(centre.x() + g.left, centre.y() + g.midY - g.triW * 0.5, g.triW, g.triW);
     }
     return drawn;
+}
+
+// True when \a layout shows less than \a reference, or smaller: the readout, the unit or the number left out, or the
+// value at a smaller size
+bool showsLess(const ReadoutLayout &layout, const ReadoutLayout &reference)
+{
+    if (!reference.visible) {
+        return false;
+    }
+    return !layout.visible || (!reference.unit.text.isEmpty() && layout.unit.text.isEmpty())
+        || (!reference.value.text.isEmpty() && layout.value.text.isEmpty()) || layout.valuePt < reference.valuePt;
+}
+
+// #64: the readout of layoutReadout() with the preferred size \a preferredPt times \a fontScale, the ratio of the widget
+// font to the application font (rule (b)). A larger font never shows less, nor smaller: where the search from the larger
+// preferred size ends below the readout at the preferred size itself (the sizes it tries are 0.5 pt apart, from a
+// different start), or leaves out the unit, that readout is drawn
+ReadoutLayout readoutFor(const QFont &base, double fontScale, const QPaintDevice *device, double podRadius,
+                         double preferredPt, const QString &text, bool triangle, const QString &unit)
+{
+    const ReadoutLayout scaled = layoutReadout(base, device, podRadius, preferredPt * fontScale, text, triangle, unit);
+    if (fontScale <= 1.0) {
+        return scaled;
+    }
+    const ReadoutLayout unscaled = layoutReadout(base, device, podRadius, preferredPt, text, triangle, unit);
+    return showsLess(scaled, unscaled) ? unscaled : scaled;
 }
 
 void drawReadoutLine(QPainter &painter, const QPointF &centre, const QFont &font, const ReadoutLine &line,
@@ -784,8 +813,11 @@ void CircularBargraph::paintEvent(QPaintEvent *)
             : internal::gaugeReadoutText(state, d_ptr->m_rawValue, d_ptr->m_minimum, d_ptr->m_maximum,
                                          d_ptr->m_precision);
         const bool outOfRange = state == internal::InputState::Overrange || state == internal::InputState::Underrange;
-        const ReadoutLayout layout = layoutReadout(font(), this, podRadius, rInner * 0.36, text, outOfRange,
-                                                   d_ptr->m_unit);
+        // #64: the preferred size of the value follows the widget font (rule (b)); the pod does not, so the readout
+        // grows only until it fills the pod (readoutFor())
+        const double fontScale = internal::fontScale(font(), QApplication::font(), this);
+        const ReadoutLayout layout = readoutFor(font(), fontScale, this, podRadius, rInner * 0.36, text, outOfRange,
+                                                d_ptr->m_unit);
         CircularBargraphReadout &laidOut = d_ptr->m_readout;
         laidOut.podCentre = center;
         laidOut.podRadius = podRadius;
