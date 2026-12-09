@@ -8,6 +8,7 @@
 #include "FontTestUtils.h"
 #include "ReadoutInkTestUtils.h"
 #include "ScreenChangeTestUtils.h"
+#include "internal/CircularBargraphTestAccess.h"
 
 #include <memory>
 #include "internal/CircularBargraphSegments.h"
@@ -19,7 +20,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <limits>
+#include <vector>
 
 using namespace QtIndustrialWidgets;
 
@@ -378,6 +381,29 @@ QSize sevenPointLineInk(const QString &text, bool triangle, const QWidget &w, qr
     return ReadoutInk::smallestLineInk(text, triangle, sevenPointValueFont(w), w, dpr, QColor(28, 32, 40));
 }
 
+
+// #64: the readout of \a b as its paint at \a side x \a side lays it out (test hook)
+CircularBargraphReadout readoutAtSide(CircularBargraph &b, int side)
+{
+    b.resize(side, side);
+    (void)b.grab();
+    return internal::CircularBargraphTestAccess::readout(b);
+}
+
+// #64: the sides from \a from up: every side to 400 px, then every 5 px to 700
+std::vector<int> sidesFrom(int from)
+{
+    std::vector<int> sides;
+    for (int side = from; side <= 700; side += side < 400 ? 1 : 5) sides.push_back(side);
+    return sides;
+}
+
+// #64: the height of the glyphs of a line of the readout (tightBoundingRect() of its text, logical px)
+double glyphHeight(const CircularBargraphReadoutLine &line, const QPaintDevice *device)
+{
+    return line.text.isEmpty() ? 0.0 : QFontMetricsF(line.font, device).tightBoundingRect(line.text).height();
+}
+
 } // namespace
 
 class tst_CircularBargraph : public QObject
@@ -387,7 +413,7 @@ class tst_CircularBargraph : public QObject
 private Q_SLOTS:
     void screenChangeOfAVisibleCircularBargraph_data();
     void screenChangeOfAVisibleCircularBargraph();
-    void textSizeIgnoresWidgetFontSize();
+    void readoutFollowsTheWidgetFont();
     void defaultValues();
     void settersAndClamping();
     void signalEmission();
@@ -1295,24 +1321,41 @@ void tst_CircularBargraph::peakDecayStepIndependentOfFma()
     QVERIFY(s.peak >= 20.0);
 }
 
-// #51: this widget follows rule (a): its texts take family and style from the widget font, their
-// size from the widget geometry, until its layout makes room for larger text. A widget font twice
-// as large leaves the tallest glyph drawn in textColor unchanged
-void tst_CircularBargraph::textSizeIgnoresWidgetFontSize()
+// #64 (decision of the maintainer): the readout follows the widget font, within its pod. The pod and the preferred size of
+// the readout both scale with the inner radius of the segment ring, which is the main indication and does not get
+// thinner, so the readout grows until it fills the pod (docs/widgets.md). From sizeHint() up to 700 px (sidesFrom()),
+// with the application font 2 times larger, against the same bargraph with the application font at the same side (test
+// hook), in the configuration of the widget as created ("0.0" and "%"): the value and the unit are never smaller and
+// larger at some side; where the font has the glyphs of the readout, the glyphs of the value and of the unit are at
+// least 1.25 times as tall at every side (tightBoundingRect() of the texts in the fonts drawn). Where it has not, Qt
+// draws boxes wider than the glyphs, which fill the pod already with the application font: there only the weaker
+// property is required (option (i) of #64)
+void tst_CircularBargraph::readoutFollowsTheWidgetFont()
 {
-    auto make = [](const QFont *font) {
-        auto g = std::make_unique<CircularBargraph>();
-        if (font) g->setFont(*font);
-        g->resize(220, 220);
-        return g;
-    };
-    auto standard = make(nullptr);
-    const QFont doubled = FontTest::doubledFont();
-    auto large = make(&doubled);
-    const int base = FontTest::textGlyphHeight(*standard);
-    const int grown = FontTest::textGlyphHeight(*large);
-    QVERIFY2(base > 0, "no text drawn in textColor");
-    QVERIFY2(grown == base, qPrintable(QStringLiteral("tallest glyph %1 px with the default font, %2 px with a font twice as large").arg(base).arg(grown)));
+    CircularBargraph one;
+    CircularBargraph larger;
+    larger.setFont(FontTest::scaledFont(2.0));
+    const bool glyphs = FontTest::glyphsInFont(larger.font(), {QStringLiteral("0123456789.%")});
+    bool grows = false;
+    for (const int side : sidesFrom(one.sizeHint().width())) {
+        const CircularBargraphReadout base = readoutAtSide(one, side);
+        const CircularBargraphReadout grown = readoutAtSide(larger, side);
+        QVERIFY2(base.visible && !base.value.text.isEmpty() && !base.unit.text.isEmpty(),
+                 qPrintable(QStringLiteral("side %1: no value or no unit with the application font").arg(side)));
+        const double valueRatio = glyphHeight(grown.value, &larger) / glyphHeight(base.value, &one);
+        const double unitRatio = glyphHeight(grown.unit, &larger) / glyphHeight(base.unit, &one);
+        const QString where = QStringLiteral("side %1 (DPR %2): value %3 / %4 pt, unit %5 / %6 pt with the font at 1x "
+                                             "/ 2x; glyphs %7 and %8 times as tall")
+                                  .arg(side).arg(one.devicePixelRatioF()).arg(base.valuePt, 0, 'f', 2)
+                                  .arg(grown.valuePt, 0, 'f', 2).arg(base.unitPt, 0, 'f', 2).arg(grown.unitPt, 0, 'f', 2)
+                                  .arg(valueRatio, 0, 'f', 3).arg(unitRatio, 0, 'f', 3);
+        QVERIFY2(grown.valuePt >= base.valuePt && grown.unitPt >= base.unitPt, qPrintable(where));
+        grows = grows || grown.valuePt > base.valuePt;
+        if (glyphs) {
+            QVERIFY2(valueRatio >= 1.25 && unitRatio >= 1.25, qPrintable(where));
+        }
+    }
+    QVERIFY2(grows, "the readout is nowhere larger with the 2x font");
 }
 
 void tst_CircularBargraph::stateIndicatorInsideThePod_data()
