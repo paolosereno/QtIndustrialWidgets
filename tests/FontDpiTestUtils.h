@@ -130,4 +130,53 @@ void checkWidgetFontAcrossDpiChange(const std::vector<Case<W>> &cases, double dp
     }
 }
 
+// #64: the screens of addScreens(), each with FontTest::otherFont() (factor 0) and with the application font 2 times
+// larger (factor 2), for checkWidgetFontAcrossDpiChangeAfterADiscardedDrawing(); \a otherName names the first
+inline void addScreensWithFonts(const char *otherName = "other font")
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<double>("factor"); // 0: the other font, else the application font that many times larger
+    struct Screen {
+        const char *name;
+        double dpr;
+        int dpi;
+    };
+    const Screen screens[] = {{"DPI 120", 1.0, 120}, {"DPI 144", 1.0, 144}, {"DPR 1.5, DPI 144", 1.5, 144}};
+    for (const double factor : {0.0, 2.0}) {
+        for (const Screen &screen : screens) {
+            QTest::addRow("%s, %s", screen.name, factor == 0.0 ? otherName : "2x font") << screen.dpr << screen.dpi << factor;
+        }
+    }
+}
+
+// #64: checkWidgetFontAcrossDpiChange() with \a font, where each widget draws once more after the drawing on show (and,
+// for the moved widget, on the new screen) through \a drawAgain, which discards that drawing; the next drawings are
+// compared, exactly (option (a) of #64: in a process, the first drawing of a glyph at a size not drawn before can differ
+// from the later ones in its antialiasing)
+template <class W>
+void checkWidgetFontAcrossDpiChangeAfterADiscardedDrawing(const std::vector<Case<W>> &cases, double dpr, int dpi,
+                                                          const QFont &font, const std::function<void(W &)> &drawAgain)
+{
+    for (const Case<W> &c : cases) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        // Given the font at 96 DPI and drawn there, then on the new screen
+        auto *moved = makeWidget(windows, c, 1.0, 96, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+        (void)moved->minimumSizeHint();
+        (void)FontTest::render(*moved);
+        moved->fakeDpr = dpr;
+        moved->fakeDpi = dpi;
+        QCOMPARE(moved->logicalDpiY(), dpi);
+        moved->repaint();
+        // Given the font on the new screen
+        auto *fresh = makeWidget(windows, c, dpr, dpi, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(fresh->window()));
+        drawAgain(*moved);
+        drawAgain(*fresh);
+        compareWidgets(*fresh, *moved, QStringLiteral("%1, font set before the DPI change").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
 } // namespace FontDpi

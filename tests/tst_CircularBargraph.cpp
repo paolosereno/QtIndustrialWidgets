@@ -1801,22 +1801,7 @@ void tst_CircularBargraph::applicationFontAtAnotherDpi()
 
 void tst_CircularBargraph::widgetFontAcrossADpiChange_data()
 {
-    QTest::addColumn<double>("dpr");
-    QTest::addColumn<int>("dpi");
-    QTest::addColumn<double>("factor"); // 0: FontTest::otherFont(), else the application font that many times larger
-    struct Screen {
-        const char *name;
-        double dpr;
-        int dpi;
-    };
-    // The screens of FontDpi::addScreens(), with each font
-    const Screen screens[] = {{"DPI 120", 1.0, 120}, {"DPI 144", 1.0, 144}, {"DPR 1.5, DPI 144", 1.5, 144}};
-    for (const double factor : {0.0, 2.0}) {
-        for (const Screen &screen : screens) {
-            QTest::addRow("%s, %s", screen.name, factor == 0.0 ? "other font" : "2x font")
-                << screen.dpr << screen.dpi << factor;
-        }
-    }
+    FontDpi::addScreensWithFonts();
 }
 
 // FontDpi::checkWidgetFontAcrossDpiChange(), with a drawing of each widget discarded before the exact comparison, as for
@@ -1828,26 +1813,8 @@ void tst_CircularBargraph::widgetFontAcrossADpiChange()
     QFETCH(int, dpi);
     QFETCH(double, factor);
     const QFont font = factor == 0.0 ? FontTest::otherFont(QApplication::font()) : FontTest::scaledFont(factor);
-    for (const FontDpi::Case<CircularBargraph> &c : fontDpiCases()) {
-        std::vector<std::unique_ptr<QWidget>> windows;
-        // Given the font at 96 DPI and drawn there, then on the new screen
-        auto *moved = FontDpi::makeWidget(windows, c, 1.0, 96, &font);
-        QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
-        (void)moved->minimumSizeHint();
-        (void)FontTest::render(*moved);
-        moved->fakeDpr = dpr;
-        moved->fakeDpi = dpi;
-        QCOMPARE(moved->logicalDpiY(), dpi);
-        moved->repaint();
-        // Given the font on the new screen
-        auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, &font);
-        QVERIFY(QTest::qWaitForWindowExposed(fresh->window()));
-        (void)FontTest::render(*moved); // discarded
-        (void)FontTest::render(*fresh); // discarded
-        FontDpi::compareWidgets(*fresh, *moved,
-                                QStringLiteral("%1, font set before the DPI change").arg(QLatin1String(c.name)));
-        if (QTest::currentTestFailed()) return;
-    }
+    FontDpi::checkWidgetFontAcrossDpiChangeAfterADiscardedDrawing<CircularBargraph>(
+        fontDpiCases(), dpr, dpi, font, [](CircularBargraph &b) { (void)FontTest::render(b); });
 }
 
 QTEST_MAIN(tst_CircularBargraph)
