@@ -49,9 +49,10 @@ class CompassTestAccess;
  *   heading-up dial reads the card at 0°.
  * setTargetHeading() ignores a non-finite target: the last target is kept.
  *
- * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets);
- * their sizes come from the widget geometry and do not follow the size of the widget font, because
- * the layout does not yet make room for larger text.
+ * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets).
+ * Their sizes come from the widget geometry, times the ratio of the widget font to the application
+ * font (#64): a larger font keeps every ring label and never makes a text smaller, and the labels grow
+ * where the card has room (see docs/widgets.md). The "HDG" flag is sized from the flag alone.
  *
  * \code
  * auto *compass = new qiw::Compass(parent);

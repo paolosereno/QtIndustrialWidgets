@@ -23,8 +23,8 @@ the complete API is in the class documentation.
 No label shows a negative zero. `IndustrialKnob` in `Discrete` mode labels its positions 1…N.
 
 **Text size and the widget font** (#51, rule (b)), the same for `LinearGauge`, `StripChart`, `AnalysisChart`,
-`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227), `IndustrialKnob` and `RadialGauge`
-(#64): the texts that these widgets size
+`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227), `IndustrialKnob`, `RadialGauge` and
+`Compass` (#64): the texts that these widgets size
 from their geometry are scaled by the ratio between the pixel size of the widget font and that of the application
 font. Both are measured at the logical DPI of the widget (#227), so a widget with the application font keeps the sizes
 of its geometry on every screen, including a screen whose logical DPI differs from that of the primary screen, and a
@@ -632,6 +632,23 @@ Heading indicator (`qiw::Compass`).
   1 device px; `HDG` is never below 7 pt, inside its flag. On Windows with full hinting at a fractional device pixel
   ratio the readout can be off centre by up to 1.5 device px: the text is drawn 1 device px to the right of where it
   is measured (#274).
+- **Text size** (#64, rule (b) at the top of this page): the preferred sizes of the ring labels (cardinals 0.13 of the
+  card radius, at most 22 pt; intercardinals 0.08, at most 14 pt; numbers 0.07, at most 12 pt) and of the readout
+  (0.48 of the pod height, at most 20 pt) and their caps are multiplied by the ratio between the widget font and the
+  application font; the 7 pt floor is not. With the application font the card is laid out as before. A larger font:
+  - **never drops a label** that the application font shows at the same size: the thinning is only the one the
+    application font needs there;
+  - **never makes a text smaller**: the labels shown with the application font grow together, from their sizes with
+    the application font, by the largest factor up to that ratio that still fits; the readout takes the scaled size of
+    the pod font, or the largest that fits its pod (on a grid of 1/8 pt), never below its size with the application
+    font.
+  What limits the labels is the radial room between the circle of their centres (0.78 of the radius, less 3 px) and
+  the circle of the major ticks (0.88 of the radius, less 3 px), with the 4 px gap: with the application font the
+  cardinals already fill it up to about 400 px of side, so there a larger font cannot make them larger. With a font
+  twice as large they are at least 1.5 times as large from 560 px of side (measured: 1.53 at 560 px, DejaVu Sans,
+  Linux), and twice as large from about 700 px. `minimumSizeHint()` does not change with a larger font: the last
+  layout (N, E, S, W and the readout at 7 pt) does not depend on it. The `HDG` flag is not scaled: its text is sized
+  from the flag (0.6 of its height, never below 7 pt), whose size does not follow the font.
 - **Minimum size** (#226): `minimumSizeHint()` is the smallest square from which the card fits: N, E, S, W and the
   readout at 7 pt, and the `HDG` flag 3 px from the pod. Above it the layout only gets richer: what fits at one size
   fits at every larger one. It is computed from the widget font and follows a change of font or of logical DPI

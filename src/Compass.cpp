@@ -5,6 +5,7 @@
 #include "QtIndustrialWidgets/Compass.h"
 
 #include "internal/Compass_p.h"
+#include "internal/FontScale.h"
 #include "internal/RadialGaugeLayout.h"
 #include "internal/RasterMargin.h"
 
@@ -17,6 +18,7 @@
 #include <QtGui/QPolygonF>
 #include <QtGui/QTransform>
 #include <QtGui/QMouseEvent>
+#include <QtWidgets/QApplication>
 #include <QtCore/QtMath>
 #include <algorithm>
 #include <cmath>
@@ -342,7 +344,8 @@ bool flagTextFitsAt(const QRectF &flag, const QFont &widgetFont, int pixelSize, 
 
 // The flag of a widget whose centre is \a centre, measured on \a device. "HDG" at 0.6 of the flag height, or the
 // largest pixel size that fits the flag, never below 7 pt, the smallest text of the library (#226): the text grows in
-// whole pixels and the flag in fractions, so a size that fits at one side could stick out at a larger one
+// whole pixels and the flag in fractions, so a size that fits at one side could stick out at a larger one. Not scaled
+// by the widget font (#64, decision of the maintainer): the flag does not follow the font, and the text fills it
 CompassFlag headingFailureFlag(const QFont &widgetFont, const CardGeometry &geometry, const QPointF &centre,
                                const QPaintDevice *device)
 {
@@ -391,7 +394,10 @@ void drawHeadingFailureFlag(QPainter &painter, const CompassFlag &geometry)
 CompassCardLayout CompassPrivate::cardLayout(int side, const QFont &widgetFont, const QPaintDevice *device,
                                              CompassLayoutCache &cache)
 {
-    cache.use(widgetFont, device->logicalDpiY());
+    // #64: rule (b) of #51: the preferred sizes and their caps follow the ratio of the widget font to the application
+    // font, at the logical DPI of the widget; the 7 pt floor does not
+    const double scale = internal::fontScale(widgetFont, QApplication::font(), device);
+    cache.use(widgetFont, device->logicalDpiY(), scale);
     const auto cached = cache.layouts.find(side);
     if (cached != cache.layouts.end()) return cached->second;
 
@@ -401,30 +407,43 @@ CompassCardLayout CompassPrivate::cardLayout(int side, const QFont &widgetFont, 
         return labelsFit(g, labelInks(layout, widgetFont, device));
     };
 
-    // The labels: the fonts of the size, then down to 7 pt together, then fewer labels at 7 pt
+    // The labels: the fonts of the size at the application font, which scaled(k) multiplies by k, never below 7 pt
     const double cardinalPt = std::clamp(r * 0.13, 8.0, 22.0);
     const double intercardinalPt = std::clamp(r * 0.08, kMinimumPt, 14.0);
     const double numberPt = std::clamp(r * 0.07, kMinimumPt, 12.0);
-    const auto scaled = [&](double k) {
+    // The labels of \a set (its numbers and intercardinals) at the fonts times k
+    const auto scaled = [&](double k, const CompassCardLayout &set = CompassCardLayout()) {
         CompassCardLayout layout;
+        layout.numbers = set.numbers;
+        layout.intercardinals = set.intercardinals;
         layout.cardinalPt = std::max(kMinimumPt, cardinalPt * k);
         layout.intercardinalPt = std::max(kMinimumPt, intercardinalPt * k);
         layout.numberPt = std::max(kMinimumPt, numberPt * k);
         return layout;
     };
-    CompassCardLayout layout = scaled(1.0);
+    // The largest k in [lo, hi] at which the labels of \a set fit, they fitting at lo
+    const auto largest = [&](double lo, double hi, const CompassCardLayout &set) {
+        for (int i = 0; i < 12; ++i) {
+            const double k = (lo + hi) / 2.0;
+            (fits(scaled(k, set)) ? lo : hi) = k;
+        }
+        return lo;
+    };
+
+    // #226, at the application font: the fonts of the size, then down to 7 pt together, then fewer labels at 7 pt. k
+    // is the factor of the fonts chosen (every font at 7 pt once the labels are thinned)
+    const double floor = kMinimumPt / std::max({cardinalPt, intercardinalPt, numberPt}); // every font at 7 pt
+    const double preferred = std::min(scale, 1.0);                                         // #64: a smaller font
+    double k = preferred;
+    CompassCardLayout layout = scaled(k);
     bool labelsFitting = fits(layout);
     if (!labelsFitting) {
-        double lo = kMinimumPt / std::max({cardinalPt, intercardinalPt, numberPt}); // every font at 7 pt
-        if (fits(scaled(lo))) {
-            double hi = 1.0;
-            for (int i = 0; i < 12; ++i) {
-                const double k = (lo + hi) / 2.0;
-                (fits(scaled(k)) ? lo : hi) = k;
-            }
-            layout = scaled(lo);
+        if (fits(scaled(floor))) {
+            k = largest(floor, preferred, CompassCardLayout());
+            layout = scaled(k);
             labelsFitting = true;
         } else {
+            k = floor;
             layout = smallestLayout();
             layout.numbers = CompassCardLayout::Numbers::EveryOther;
             layout.intercardinals = true;
@@ -439,24 +458,38 @@ CompassCardLayout CompassPrivate::cardLayout(int side, const QFont &widgetFont, 
             }
         }
     }
+    // #64: a larger widget font: the labels of the application font, never fewer, grow up to the scaled fonts while
+    // the room allows (the radial room between the centre of the labels and the tick circle, mostly), never smaller
+    if (scale > 1.0 && labelsFitting) {
+        layout = fits(scaled(scale, layout)) ? scaled(scale, layout) : scaled(largest(k, scale, layout), layout);
+    }
 
     // The readout: the font of the pod, else the largest size on a grid of 1/8 pt that fits, down to 7 pt. The grid
-    // lets the sizes measured at one side serve the others
-    const double readoutPt = std::clamp(g.pod.height() * 0.48, 8.0, 20.0);
-    layout.readoutPt = readoutPt;
-    bool readoutFitting = readoutFits(g, readoutInk(widgetFont, readoutPt, device, cache));
-    if (!readoutFitting) {
-        layout.readoutPt = kMinimumPt;
-        readoutFitting = readoutFits(g, readoutInk(widgetFont, kMinimumPt, device, cache));
-        if (readoutFitting) {
-            int lo = 0;                                                       // 7 pt, fits
-            int hi = static_cast<int>(std::ceil((readoutPt - kMinimumPt) * 8.0)); // does not fit
-            while (hi - lo > 1) {
-                const int mid = (lo + hi) / 2;
-                (readoutFits(g, readoutInk(widgetFont, kMinimumPt + mid / 8.0, device, cache)) ? lo : hi) = mid;
-            }
-            layout.readoutPt = kMinimumPt + lo / 8.0;
+    // lets the sizes measured at one side serve the others. #64: with a larger widget font, the font of the pod times
+    // the scale, else the largest on a grid of 1/8 pt above the readout of the application font, never below it
+    const auto readoutFitsAt = [&](double pt) { return readoutFits(g, readoutInk(widgetFont, pt, device, cache)); };
+    // The largest of base + n / 8 pt below top that fits, base fitting
+    const auto largestReadout = [&](double base, double top) {
+        int lo = 0;                                               // fits
+        int hi = static_cast<int>(std::ceil((top - base) * 8.0)); // does not fit
+        while (hi - lo > 1) {
+            const int mid = (lo + hi) / 2;
+            (readoutFitsAt(base + mid / 8.0) ? lo : hi) = mid;
         }
+        return base + lo / 8.0;
+    };
+    const double podPt = std::clamp(g.pod.height() * 0.48, 8.0, 20.0);
+    layout.readoutPt = std::max(kMinimumPt, internal::scalePointSize(podPt, preferred));
+    bool readoutFitting = readoutFitsAt(layout.readoutPt);
+    if (!readoutFitting) {
+        const double top = layout.readoutPt;
+        layout.readoutPt = kMinimumPt;
+        readoutFitting = readoutFitsAt(kMinimumPt);
+        if (readoutFitting) layout.readoutPt = largestReadout(kMinimumPt, top);
+    }
+    if (scale > 1.0 && readoutFitting) {
+        const double top = internal::scalePointSize(podPt, scale);
+        layout.readoutPt = readoutFitsAt(top) ? top : largestReadout(layout.readoutPt, top);
     }
     layout.fits = labelsFitting && readoutFitting && flagClearOfPod(g) && flagTextFits(g, widgetFont, device);
     layout.readoutInk = readoutInk(widgetFont, layout.readoutPt, device, cache);
@@ -474,7 +507,8 @@ CompassCardLayout CompassPrivate::cardLayout(int side, const QFont &widgetFont, 
 
 int CompassPrivate::computeMinimumSide(const QFont &widgetFont, const QPaintDevice *device, CompassLayoutCache &cache)
 {
-    cache.use(widgetFont, device->logicalDpiY());
+    // The last layout is the same at any font scale (#64: the 7 pt floor is not scaled)
+    cache.use(widgetFont, device->logicalDpiY(), internal::fontScale(widgetFont, QApplication::font(), device));
     // The last layout, measured once: its texts do not change with the side
     const CompassCardLayout smallest = smallestLayout();
     const std::vector<LabelInk> cardinals = labelInks(smallest, widgetFont, device);
