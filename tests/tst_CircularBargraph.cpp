@@ -404,6 +404,39 @@ double glyphHeight(const CircularBargraphReadoutLine &line, const QPaintDevice *
     return line.text.isEmpty() ? 0.0 : QFontMetricsF(line.font, device).tightBoundingRect(line.text).height();
 }
 
+// #64: the configurations of the tests against the application font
+struct FontCase {
+    const char *name;
+    double maximum;
+    int precision;
+    double value;
+    const char *unit;
+};
+
+void addLargerFontRows()
+{
+    QTest::addColumn<double>("factor");
+    QTest::addColumn<double>("maximum");
+    QTest::addColumn<int>("precision");
+    QTest::addColumn<double>("value");
+    QTest::addColumn<QString>("unit");
+    const FontCase cases[] = {{"default", 100.0, 1, 0.0, "%"},
+                              {"50.0 %", 100.0, 1, 50.0, "%"},
+                              {"0-10000, 2 decimals", 10000.0, 2, 10000.0, "%"},
+                              {"0-8000 RPM", 8000.0, 0, 2400.0, "RPM"},
+                              {"long unit", 100.0, 1, 50.0, "rpm x1000"},
+                              {"invalid", 100.0, 1, std::numeric_limits<double>::quiet_NaN(), "%"},
+                              {"overrange", 100.0, 1, 120.0, "%"},
+                              {"overrange wide", 10000.0, 2, 12000.0, "%"},
+                              {"underrange -inf", 100.0, 1, -std::numeric_limits<double>::infinity(), "%"}};
+    for (const double factor : {1.5, 2.0}) {
+        for (const FontCase &c : cases) {
+            QTest::addRow("%gx font, %s", factor, c.name)
+                << factor << c.maximum << c.precision << c.value << QString::fromLatin1(c.unit);
+        }
+    }
+}
+
 } // namespace
 
 class tst_CircularBargraph : public QObject
@@ -414,6 +447,8 @@ private Q_SLOTS:
     void screenChangeOfAVisibleCircularBargraph_data();
     void screenChangeOfAVisibleCircularBargraph();
     void readoutFollowsTheWidgetFont();
+    void textsNeverSmallerWithALargerFont_data();
+    void textsNeverSmallerWithALargerFont();
     void defaultValues();
     void settersAndClamping();
     void signalEmission();
@@ -1356,6 +1391,56 @@ void tst_CircularBargraph::readoutFollowsTheWidgetFont()
         }
     }
     QVERIFY2(grows, "the readout is nowhere larger with the 2x font");
+}
+
+void tst_CircularBargraph::textsNeverSmallerWithALargerFont_data()
+{
+    addLargerFontRows();
+}
+
+// #64: a larger widget font never makes a text smaller and never leaves one out (decisions of the maintainer). From
+// minimumSizeHint() up (sidesFrom()), with the application font 1.5 and 2 times larger, against the same bargraph with
+// the application font at the same side (test hook): what the application font shows (the readout, the number, the
+// unit) is shown, the value and the unit at a point size at least as large. In the configuration of the widget as
+// created the readout is larger at some side
+void tst_CircularBargraph::textsNeverSmallerWithALargerFont()
+{
+    QFETCH(double, factor);
+    QFETCH(double, maximum);
+    QFETCH(int, precision);
+    QFETCH(double, value);
+    QFETCH(QString, unit);
+    CircularBargraph one;
+    CircularBargraph larger;
+    larger.setFont(FontTest::scaledFont(factor));
+    for (CircularBargraph *b : {&one, &larger}) {
+        b->setRange(0.0, maximum);
+        b->setPrecision(precision);
+        b->setUnit(unit);
+        b->setValue(value);
+    }
+    bool grows = false;
+    const int from = std::max(one.minimumSizeHint().width(), larger.minimumSizeHint().width());
+    for (const int side : sidesFrom(from)) {
+        const CircularBargraphReadout base = readoutAtSide(one, side);
+        const CircularBargraphReadout grown = readoutAtSide(larger, side);
+        const QString where = QStringLiteral("side %1: \"%2\" + \"%3\" at %4 / %5 pt with the font at 1x, \"%6\" + \"%7\" "
+                                             "at %8 / %9 pt with the larger one")
+                                  .arg(side).arg(base.value.text, base.unit.text).arg(base.valuePt).arg(base.unitPt)
+                                  .arg(grown.value.text, grown.unit.text).arg(grown.valuePt).arg(grown.unitPt);
+        if (!base.visible) {
+            continue;
+        }
+        QVERIFY2(grown.visible, qPrintable(where));
+        QVERIFY2(base.value.text.isEmpty() || !grown.value.text.isEmpty(), qPrintable(where));
+        QVERIFY2(base.unit.text.isEmpty() || !grown.unit.text.isEmpty(), qPrintable(where));
+        QVERIFY2(grown.valuePt >= base.valuePt, qPrintable(where));
+        QVERIFY2(base.unit.text.isEmpty() || grown.unitPt >= base.unitPt, qPrintable(where));
+        grows = grows || grown.valuePt > base.valuePt;
+    }
+    if (std::isfinite(value) && value == 0.0 && maximum == 100.0) {
+        QVERIFY2(grows, "the readout is nowhere larger with the larger font");
+    }
 }
 
 void tst_CircularBargraph::stateIndicatorInsideThePod_data()
