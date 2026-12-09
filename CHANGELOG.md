@@ -44,6 +44,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   the ring labels grow where the card has room (from about 400 px of side) and the readout grows within its pod; no
   label is dropped and no text is smaller than with the application font; `minimumSizeHint()` does not change. Check
   layouts that hold a compass with a larger font. See [Compass](docs/widgets.md#compass).
+- **`CircularBargraph`: the readout follows the size of the widget font** (#64): with a font larger than the application
+  font the value and the unit grow until they fill the pod, never smaller; the pod, the segments and `minimumSizeHint()`
+  do not change. Check bargraphs given a larger font. See [CircularBargraph](docs/widgets.md#circularbargraph).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -104,6 +107,9 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`Compass`: the card texts follow the size of the widget font** (#64, rule (b) of #51): ring labels and readout scale
   with the ratio to the application font within the room of the card; a larger font keeps every label and never makes a
   text smaller. See [Compass](docs/widgets.md#compass).
+- **`CircularBargraph`: the readout follows the size of the widget font** (#64, rule (b) of #51): its preferred size
+  scales with the ratio to the application font, within the pod, which does not; a larger font never makes the readout
+  smaller nor leaves out a part of it. See [CircularBargraph](docs/widgets.md#circularbargraph).
 
 ### Fixed
 - **`RadialGauge`: the scale labels keep off the ticks and the pivot** (#290): near the minimum size they touched the
