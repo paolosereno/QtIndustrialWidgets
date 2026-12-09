@@ -4,7 +4,9 @@
 
 #include <QtIndustrialWidgets/CircularBargraph.h>
 
+#include "internal/CircularBargraph_p.h"
 #include "internal/CircularBargraphSegments.h"
+#include "internal/FontScale.h"
 #include "internal/NumberFormat.h"
 #include "internal/ValueClassification.h"
 
@@ -15,6 +17,7 @@
 #include <QtGui/QResizeEvent>
 #include <QtCore/QTimer>
 #include <QtCore/QElapsedTimer>
+#include <QtWidgets/QApplication>
 
 #include <algorithm>
 #include <cmath>
@@ -32,6 +35,7 @@ constexpr int kBlinkHalfPeriodMs = 250; // ~2 Hz out-of-range blink
 // #167: the readout in the pod well. The value (and its state triangle) never goes below 7 pt; the unit keeps its
 // rule (52 % of the value, at least 5.5 pt). What does not fit in the pod is left out, the unit first, then the
 // number; the state indicator ("---", the triangle) is never left out, and only a valid readout may disappear
+// #64: the floors (7 pt, 5.5 pt) do not follow the widget font; the preferred size does (rule (b), readoutFor())
 constexpr double kMinimumValuePt = 7.0;
 constexpr int kMinimumSide = 50; // floor of minimumSizeHint()
 
@@ -158,6 +162,47 @@ ReadoutLayout layoutReadout(const QFont &base, const QPaintDevice *device, doubl
     return tryLayout(QString(), false);
 }
 
+// #64: \a line drawn with \a font around \a centre, as drawReadoutLine() draws it (test hook)
+CircularBargraphReadoutLine lineAsDrawn(const QPaintDevice *device, const QPointF &centre, const QFont &font,
+                                        const ReadoutLine &line)
+{
+    const LineGeometry g = lineGeometry(QFontMetricsF(font, device), line);
+    CircularBargraphReadoutLine drawn;
+    drawn.text = line.text;
+    drawn.font = font;
+    drawn.origin = centre + QPointF(g.textX, g.baseline);
+    if (line.triangle) {
+        drawn.triangle = QRectF(centre.x() + g.left, centre.y() + g.midY - g.triW * 0.5, g.triW, g.triW);
+    }
+    return drawn;
+}
+
+// True when \a layout shows less than \a reference, or smaller: the readout, the unit or the number left out, or the
+// value at a smaller size
+bool showsLess(const ReadoutLayout &layout, const ReadoutLayout &reference)
+{
+    if (!reference.visible) {
+        return false;
+    }
+    return !layout.visible || (!reference.unit.text.isEmpty() && layout.unit.text.isEmpty())
+        || (!reference.value.text.isEmpty() && layout.value.text.isEmpty()) || layout.valuePt < reference.valuePt;
+}
+
+// #64: the readout of layoutReadout() with the preferred size \a preferredPt times \a fontScale, the ratio of the widget
+// font to the application font (rule (b)). A larger font never shows less, nor smaller: where the search from the larger
+// preferred size ends below the readout at the preferred size itself (the sizes it tries are 0.5 pt apart, from a
+// different start), or leaves out the unit, that readout is drawn
+ReadoutLayout readoutFor(const QFont &base, double fontScale, const QPaintDevice *device, double podRadius,
+                         double preferredPt, const QString &text, bool triangle, const QString &unit)
+{
+    const ReadoutLayout scaled = layoutReadout(base, device, podRadius, preferredPt * fontScale, text, triangle, unit);
+    if (fontScale <= 1.0) {
+        return scaled;
+    }
+    const ReadoutLayout unscaled = layoutReadout(base, device, podRadius, preferredPt, text, triangle, unit);
+    return showsLess(scaled, unscaled) ? unscaled : scaled;
+}
+
 void drawReadoutLine(QPainter &painter, const QPointF &centre, const QFont &font, const ReadoutLine &line,
                      bool up, const QColor &color)
 {
@@ -215,59 +260,6 @@ bool sameValue(double a, double b)
 }
 } // namespace
 
-class CircularBargraphPrivate {
-public:
-    double m_rawValue{0.0};   // last input, unclamped (may be ±Inf / NaN)
-    double m_value{0.0};      // m_rawValue clamped to the range, NaN when Invalid
-    CircularBargraph::ValueState m_valueState{CircularBargraph::ValueState::Valid};
-    double m_minimum{0.0};
-    double m_maximum{100.0};
-    int m_segmentCount{24};
-    double m_startAngle{-135.0};
-    double m_spanAngle{270.0};
-    CircularBargraph::DisplayMode m_displayMode{CircularBargraph::DisplayMode::Bar};
-
-    double m_warningThreshold{70.0};
-    double m_errorThreshold{85.0};
-
-    bool m_peakHoldEnabled{true};
-    int m_peakHoldTimeMs{1200};
-    double m_peakDecayRate{25.0};
-    double m_peakValue{0.0};
-
-    bool m_digitalDisplayVisible{true};
-    // Logical DPI of the last minimumSizeHint() with the digital display on (0: none since the last updateGeometry())
-    mutable double m_minimumDpi{0.0};
-    int m_precision{1};
-    QString m_unit{QStringLiteral("%")};
-
-    // Global color styling
-    QColor m_normalColor{QColor(46, 204, 113)};   // Vivid Emerald Green
-    QColor m_warningColor{QColor(254, 211, 48)};  // Amber Yellow
-    QColor m_errorColor{QColor(235, 59, 90)};     // Danger Red
-    QColor m_peakColor{QColor(255, 255, 255)};    // Bright White Peak
-    QColor m_ghostColor{QColor(38, 43, 53)};      // Unlit LED segment
-    QColor m_dialColor{QColor(24, 28, 36)};       // Deep Slate Chassis
-    QColor m_textColor{QColor(245, 246, 250)};    // Crisp Text
-
-    QElapsedTimer m_peakHoldTimer;
-    QTimer *m_decayTimer{nullptr};
-    // Time of the last decay step on the m_peakHoldTimer clock (ms since the peak was set).
-    // Decay starts at max(end of hold, value drop), so the first step never covers the hold.
-    qint64 m_lastDecayMs{0};
-
-    QTimer *m_blinkTimer{nullptr};
-    bool m_blinkOn{true};
-
-    struct Changes {
-        bool value{false};
-        bool state{false};
-    };
-    // Recomputes state, value and peak from m_rawValue and the range. Emits nothing.
-    Changes applyInput();
-    void updatePeak(double newValue, bool leavingInvalid);
-    void updatePeakDecay(CircularBargraph *q);
-};
 
 CircularBargraphPrivate::Changes CircularBargraphPrivate::applyInput()
 {
@@ -695,6 +687,7 @@ void CircularBargraph::paintEvent(QPaintEvent *)
         updateGeometry();
     }
 
+    d_ptr->m_readout = CircularBargraphReadout{};
     if (width() <= 4 || height() <= 4) {
         return;
     }
@@ -820,9 +813,22 @@ void CircularBargraph::paintEvent(QPaintEvent *)
             : internal::gaugeReadoutText(state, d_ptr->m_rawValue, d_ptr->m_minimum, d_ptr->m_maximum,
                                          d_ptr->m_precision);
         const bool outOfRange = state == internal::InputState::Overrange || state == internal::InputState::Underrange;
-        const ReadoutLayout layout = layoutReadout(font(), this, podRadius, rInner * 0.36, text, outOfRange,
-                                                   d_ptr->m_unit);
+        // #64: the preferred size of the value follows the widget font (rule (b)); the pod does not, so the readout
+        // grows only until it fills the pod (readoutFor())
+        const double fontScale = internal::fontScale(font(), QApplication::font(), this);
+        const ReadoutLayout layout = readoutFor(font(), fontScale, this, podRadius, rInner * 0.36, text, outOfRange,
+                                                d_ptr->m_unit);
+        CircularBargraphReadout &laidOut = d_ptr->m_readout;
+        laidOut.podCentre = center;
+        laidOut.podRadius = podRadius;
         if (layout.visible) {
+            laidOut.visible = true;
+            laidOut.valuePt = layout.valuePt;
+            laidOut.value = lineAsDrawn(this, center, valueFontAt(font(), layout.valuePt), layout.value);
+            if (!layout.unit.text.isEmpty()) {
+                laidOut.unitPt = unitFontAt(font(), layout.valuePt).pointSizeF();
+                laidOut.unit = lineAsDrawn(this, center, unitFontAt(font(), layout.valuePt), layout.unit);
+            }
             drawReadoutLine(painter, center, valueFontAt(font(), layout.valuePt), layout.value,
                             state == internal::InputState::Overrange, d_ptr->m_textColor);
             if (!layout.unit.text.isEmpty()) {

@@ -15,6 +15,9 @@
 namespace QtIndustrialWidgets {
 
 class CircularBargraphPrivate;
+namespace internal {
+class CircularBargraphTestAccess;
+}
 
 /**
  * \class CircularBargraph
@@ -40,9 +43,11 @@ class CircularBargraphPrivate;
  *   shown, so only a valid readout may disappear. minimumSizeHint() is the smallest size at which
  *   "---" and the triangle fit at 7 pt, from the metrics of the widget font, and never below 50 x 50.
  *
- * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets);
- * their sizes come from the widget geometry and do not follow the size of the widget font, because
- * the layout does not yet make room for larger text.
+ * Fonts: the texts use the family, weight and style of the widget font (setFont(), style sheets).
+ * Their preferred size comes from the widget geometry, times the ratio between the size of the widget
+ * font and that of the application font (#64); the 7 pt floor is not scaled. The pod and the segment
+ * ring keep their geometry, so with a larger font the readout grows until it fills the pod, and it is
+ * never smaller nor shorter than with the application font.
  *
  * \code
  * auto *bargraph = new qiw::CircularBargraph(parent);
@@ -282,6 +287,7 @@ protected:
 private:
     std::unique_ptr<CircularBargraphPrivate> d_ptr;
     Q_DECLARE_PRIVATE(CircularBargraph)
+    friend class internal::CircularBargraphTestAccess; // test-only access; defined in src/internal/, not installed
 };
 
 } // namespace QtIndustrialWidgets

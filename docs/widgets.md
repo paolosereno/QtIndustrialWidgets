@@ -23,13 +23,26 @@ the complete API is in the class documentation.
 No label shows a negative zero. `IndustrialKnob` in `Discrete` mode labels its positions 1…N.
 
 **Text size and the widget font** (#51, rule (b)), the same for `LinearGauge`, `StripChart`, `AnalysisChart`,
-`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227), `IndustrialKnob`, `RadialGauge` and
-`Compass` (#64): the texts that these widgets size
+`ValveIndicator`, `TankDisplay`, `IndustrialSlider`, `ThumbwheelSwitch` (#227), `IndustrialKnob`, `RadialGauge`,
+`Compass` and `CircularBargraph` (#64): the texts that these widgets size
 from their geometry are scaled by the ratio between the pixel size of the widget font and that of the application
 font. Both are measured at the logical DPI of the widget (#227), so a widget with the application font keeps the sizes
 of its geometry on every screen, including a screen whose logical DPI differs from that of the primary screen, and a
 font set by pixel size is compared with the application font at that DPI. Family, weight and style always come from
-the widget font.
+the widget font. Only the preferred sizes and their caps are scaled; the floors (7 pt, 7 px) are not. In the four
+widgets of #64 a larger font never makes a text smaller than the application font does at the same size, and never
+leaves out a label or a part of the readout that the application font shows.
+
+How much the texts of the four widgets of #64 grow is bounded by the room their layout leaves, which does not follow the
+font. The criterion each one is tested against, with a font twice as large as the application font, where the font has
+the glyphs (DejaVu Sans 9 pt in the tests; without fonts Qt draws boxes, and only "never smaller" is required):
+
+| Widget | Criterion with a 2× font | Details |
+|---|---|---|
+| `IndustrialKnob` | label and readout fonts at least 1.5 times as large (default knob, 220 × 240) | [IndustrialKnob](#industrialknob) |
+| `RadialGauge` | tallest label glyph at least 1.25 times as tall from `sizeHint()` up, on the configurations of the tests (0–100.0 bar, 0–8000 RPM) | [RadialGauge](#radialgauge) |
+| `Compass` | cardinals at least 1.5 times as large from 560 px of side | [Compass](#compass) |
+| `CircularBargraph` | glyphs of the readout at least 1.25 times as tall from `sizeHint()` up, in the configuration of the widget as created | [CircularBargraph](#circularbargraph) |
 
 **Readout of the value states** (#151), the same for `RadialGauge`, `LinearGauge` and `CircularBargraph` (#167):
 - an invalid (NaN) input reads `---`;
@@ -693,6 +706,21 @@ Bargraph of curved segments on an arc (`qiw::CircularBargraph`).
   widget font. At that size the state indicator is always visible and the number appears only if there is room: the
   room depends on the font and on the length of the text (range, precision, input). A larger widget is needed to
   show the whole readout.
+- **Text size** (#64, rule (b) at the top of this page): the preferred size of the value, 0.36 of the inner radius of
+  the segments in points, is multiplied by the ratio between the widget font and the application font, and the unit
+  stays at 0.52 of the value; the floors (7 pt for the value, 5.5 pt for the unit) are not scaled, so
+  `minimumSizeHint()` does not change with a larger font. The pod, 0.9 of the inner radius of the segments, does not
+  follow the font: the pod and the preferred size of the value both scale with that radius, and the ring of segments,
+  which is the main indication, does not get thinner to make room for the text. So the readout grows until it fills the
+  pod, then the fit of #167 takes it down. A larger font never makes the readout smaller nor leaves out a part of it:
+  where the fit from the larger preferred size ends below the readout of the application font at the same size, or
+  without the unit or the number, the readout of the application font is drawn.
+  The criterion (decision of the maintainer) is that with a font twice as large, from `sizeHint()` up, the glyphs of
+  the readout of the bargraph as created (`0.0` and `%`) are at least 1.25 times as tall: measured at least 1.50 times
+  (1.53 at device pixel ratio 1) with DejaVu Sans 9 pt on Linux, at device pixel ratios 1 to 2, over every side from
+  180 to 700 px. A longer readout fills the pod sooner and grows less: `50.0 %` at least 1.16 times, `2400 RPM` at
+  least 1.05 times, `10000.00 %` and `▲ 120.0` not at all (they already fill the pod with the application font).
+  Without fonts the boxes that Qt draws fill the pod with the application font, and the readout hardly grows.
 - **Value state**: `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid`. Out-of-range inputs
   (including ±Inf) are shown at the range bound with the end segment blinking; the readout follows the common rule
   above (`▲ 120.0`, `>100.0` for +Inf). A NaN input is shown as `Invalid` (all segments unlit, readout `---`).
