@@ -15,6 +15,9 @@
 namespace QtIndustrialWidgets {
 
 class CircularBargraphPrivate;
+namespace internal {
+class CircularBargraphTestAccess;
+}
 
 /**
  * \class CircularBargraph
@@ -282,6 +285,7 @@ protected:
 private:
     std::unique_ptr<CircularBargraphPrivate> d_ptr;
     Q_DECLARE_PRIVATE(CircularBargraph)
+    friend class internal::CircularBargraphTestAccess; // test-only access; defined in src/internal/, not installed
 };
 
 } // namespace QtIndustrialWidgets
