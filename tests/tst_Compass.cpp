@@ -1676,9 +1676,9 @@ void tst_Compass::layoutThinsInOrder()
 
 // #226: the labels of \a c are drawn as laid out, read from their pixels (with glyphs for the labels): ink near the
 // centre of each label of the layout, none where a number or an intercardinal was dropped, and the ink of each label
-// laid out is its ink box: every pixel of it overlaps the box with the rasterization margin (kRasterMargin, in the
-// frame of the label), and, in the frame of the label, the box filled to within kLabelFill + kRasterMargin of each of
-// its sides
+// laid out is its ink box: every pixel of it overlaps the box with the margin of its font (kLabelInkPerFontPx, at least
+// kRasterMargin, in the frame of the label), and, in the frame of the label, the box filled to within kLabelFill +
+// kRasterMargin of each of its sides
 //
 // kLabelFill, approved by the maintainer (#226): the ink box of the layout is the union of the tight boxes of the
 // glyphs, which QFontMetricsF rounds out to whole px; measured, the drawn ink falls short of a side of it by at most
@@ -1689,6 +1689,16 @@ void tst_Compass::layoutThinsInOrder()
 // ink pixels fall 2.25 logical px short of the left side of the box on Windows, 1.12 px on Linux (CI probe of #274)
 constexpr double kLabelFill = 2.0;
 
+// #64: the margin of the ink of a label beyond its box grows with the font: max(kRasterMargin, kLabelInkPerFontPx x the
+// px size of its font), in the frame of the label. Only for the pixels of the label outside its box; the layout and the
+// fill check do not use it. Measured by the CI probe of #296 (run 48256566823: fonts 1x, 1.5x and 2x the application
+// font, 300, 486 and 700 px, at the 4 DPRs), the largest ink beyond the box: Windows 1.232 logical px (2x font, 32 px,
+// 700 px, label at 210 degrees, DPR 1.25), at most 5.42 % of the font px size (1x font, 13.5 px, 300 px, DPR 1.5 and
+// 2); Linux at most 0.372 px and 2.38 %, macOS at most 0.519 px and 2.89 %. On Windows it grows with the font (DPR
+// 1.25: 0.654, 1.099 and 1.232 px with the 1x, 1.5x and 2x fonts). 5.42 % rounded up to the hundredth, the same on
+// every platform
+constexpr double kLabelInkPerFontPx = 0.06;
+
 void checkLabelsDrawnAsLaidOut(Compass &c)
 {
     const QVector<QPoint> ink = cardInk(c);
@@ -1696,24 +1706,32 @@ void checkLabelsDrawnAsLaidOut(Compass &c)
     const Card card = cardOf(c, c.devicePixelRatioF());
     const QString where = QStringLiteral("%1x%2 at %3 dpi: ").arg(c.width()).arg(c.height()).arg(c.logicalDpiY());
     // The ink boxes of the labels laid out, in device px, and the same boxes with the rasterization margin on each
-    // side (in the frame of the label)
+    // side (in the frame of the label); and, for the ink outside the box, the same with the margin of its font
     std::vector<QPolygonF> boxes;
     std::vector<QPainterPath> paths;
+    std::vector<QPainterPath> inkPaths;
+    const double pxPerPt = c.logicalDpiY() / 72.0;
     for (const auto &l : layout.labels) {
         QTransform rotation;
         rotation.rotate(l.angle);
         const QRectF frame = rotation.inverted().map(l.ink).boundingRect();
-        const QPolygonF margined = rotation.map(
-            QPolygonF(frame.adjusted(-kRasterMargin, -kRasterMargin, kRasterMargin, kRasterMargin)));
+        const auto marginedPath = [&](double m) {
+            QPolygonF deviceMargined;
+            for (const QPointF &q : rotation.map(QPolygonF(frame.adjusted(-m, -m, m, m))))
+                deviceMargined << card.centre + q * card.dpr;
+            QPainterPath path;
+            path.addPolygon(deviceMargined);
+            path.closeSubpath();
+            return path;
+        };
+        const double pt = l.angle % 90 == 0    ? layout.cardinalPt
+                          : l.angle % 90 == 45 ? layout.intercardinalPt
+                                               : layout.numberPt;
         QPolygonF device;
         for (const QPointF &q : l.ink) device << card.centre + q * card.dpr;
-        QPolygonF deviceMargined;
-        for (const QPointF &q : margined) deviceMargined << card.centre + q * card.dpr;
-        QPainterPath path;
-        path.addPolygon(deviceMargined);
-        path.closeSubpath();
         boxes.push_back(device);
-        paths.push_back(path);
+        paths.push_back(marginedPath(kRasterMargin));
+        inkPaths.push_back(marginedPath(std::max(kRasterMargin, kLabelInkPerFontPx * pt * pxPerPt)));
     }
     // A pixel of the label: it overlaps the box with the margin
     const auto near = [](const QPainterPath &box, const QPoint &p) {
@@ -1744,9 +1762,9 @@ void checkLabelsDrawnAsLaidOut(Compass &c)
             if (other) continue;
             inked = true;
             if (laidOut) {
-                QVERIFY2(near(paths[index], p),
+                QVERIFY2(near(inkPaths[index], p),
                          qPrintable(where + QStringLiteral("device pixel (%1, %2) of the label at %3 degrees is "
-                                                           "outside its ink box and the rasterization margin")
+                                                           "outside its ink box and the margin of its font")
                                                 .arg(p.x()).arg(p.y()).arg(angle)));
             }
         }
