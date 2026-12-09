@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/CircularBargraph.h>
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "ReadoutInkTestUtils.h"
 #include "ScreenChangeTestUtils.h"
@@ -510,6 +511,10 @@ private Q_SLOTS:
     void textsNeverSmallerWithALargerFont();
     void readoutLaidOutInsideThePod_data();
     void readoutLaidOutInsideThePod();
+    void applicationFontAtAnotherDpi_data();
+    void applicationFontAtAnotherDpi();
+    void widgetFontAcrossADpiChange_data();
+    void widgetFontAcrossADpiChange();
     void defaultValues();
     void settersAndClamping();
     void signalEmission();
@@ -1768,6 +1773,80 @@ void tst_CircularBargraph::screenChangeOfAVisibleCircularBargraph()
     // are checked there
     if (dpi == 144) {
         QVERIFY2(changed > 0, "the minimum is the same on both screens for every configuration");
+    }
+}
+
+// #227, #64: the bargraph sizes its readout by the ratio of its font to the application font at its own logical DPI:
+// at sizeHint() and at 400 px, in the configuration of the widget as created and with "---"
+static std::vector<FontDpi::Case<CircularBargraph>> fontDpiCases()
+{
+    return {
+        {"180 px", QSize(180, 180), [](CircularBargraph &) {}},
+        {"400 px, invalid", QSize(400, 400),
+         [](CircularBargraph &b) { b.setValue(std::numeric_limits<double>::quiet_NaN()); }},
+    };
+}
+
+void tst_CircularBargraph::applicationFontAtAnotherDpi_data()
+{
+    FontDpi::addScreens();
+}
+
+void tst_CircularBargraph::applicationFontAtAnotherDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkApplicationFontAtDpi(fontDpiCases(), dpr, dpi);
+}
+
+void tst_CircularBargraph::widgetFontAcrossADpiChange_data()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<double>("factor"); // 0: FontTest::otherFont(), else the application font that many times larger
+    struct Screen {
+        const char *name;
+        double dpr;
+        int dpi;
+    };
+    // The screens of FontDpi::addScreens(), with each font
+    const Screen screens[] = {{"DPI 120", 1.0, 120}, {"DPI 144", 1.0, 144}, {"DPR 1.5, DPI 144", 1.5, 144}};
+    for (const double factor : {0.0, 2.0}) {
+        for (const Screen &screen : screens) {
+            QTest::addRow("%s, %s", screen.name, factor == 0.0 ? "other font" : "2x font")
+                << screen.dpr << screen.dpi << factor;
+        }
+    }
+}
+
+// FontDpi::checkWidgetFontAcrossDpiChange(), with a drawing of each widget discarded before the exact comparison, as for
+// the Compass (decision of the maintainer, #64: the first drawing of a glyph at a size not drawn before in the process
+// can differ from the later ones in its antialiasing)
+void tst_CircularBargraph::widgetFontAcrossADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(double, factor);
+    const QFont font = factor == 0.0 ? FontTest::otherFont(QApplication::font()) : FontTest::scaledFont(factor);
+    for (const FontDpi::Case<CircularBargraph> &c : fontDpiCases()) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        // Given the font at 96 DPI and drawn there, then on the new screen
+        auto *moved = FontDpi::makeWidget(windows, c, 1.0, 96, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(moved->window()));
+        (void)moved->minimumSizeHint();
+        (void)FontTest::render(*moved);
+        moved->fakeDpr = dpr;
+        moved->fakeDpi = dpi;
+        QCOMPARE(moved->logicalDpiY(), dpi);
+        moved->repaint();
+        // Given the font on the new screen
+        auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, &font);
+        QVERIFY(QTest::qWaitForWindowExposed(fresh->window()));
+        (void)FontTest::render(*moved); // discarded
+        (void)FontTest::render(*fresh); // discarded
+        FontDpi::compareWidgets(*fresh, *moved,
+                                QStringLiteral("%1, font set before the DPI change").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
     }
 }
 
