@@ -53,6 +53,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Added
+- **Example `CsvChartViewer`**: a multi-channel CSV in an `AnalysisChart` with the two measurement cursors and
+  a table of their readouts, with a sample CSV built in. See [examples/CsvChartViewer](examples/CsvChartViewer) and
+  [AnalysisChart](docs/analysis_chart.md).
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
   `operatorActiveChanged()` tell the application when a drag or a held key is running. See
   [Controls](docs/widgets.md#controls).

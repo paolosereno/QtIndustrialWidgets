@@ -156,6 +156,9 @@ speedometer->setActiveSegmentColor(QColor(0, 229, 255));
   [Qt's licensing terms](https://www.qt.io/licensing/) for how you distribute your application.
 
 The interactive gallery is built by default (`BUILD_EXAMPLES`): `./build/bin/QtIndustrialWidgetsGallery`.
+The CSV chart viewer ([examples/CsvChartViewer](examples/CsvChartViewer)), built with it, plots a multi-channel
+CSV in an `AnalysisChart` with the two measurement cursors: `./build/bin/CsvChartViewer` opens the sample CSV built into
+it, `--csv <file>` another one.
 
 ## Qt Designer
 
