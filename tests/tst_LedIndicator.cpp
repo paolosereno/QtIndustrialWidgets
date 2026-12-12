@@ -11,6 +11,7 @@
 #include <QtWidgets/QHBoxLayout>
 
 #include "FontTestUtils.h"
+#include "TextInkTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "internal/LedIndicatorTestAccess.h"
 #include "internal/RasterMargin.h"
@@ -82,6 +83,29 @@ QStringList issueLabels()
             QStringLiteral("AUX PUMP"), QStringLiteral("PUMP A"), QStringLiteral("VALVE C")};
 }
 
+// The width of the lamp of an unlabelled LED at its 16x16 minimum: a labelled LED never draws a smaller one
+double minimumLampWidth()
+{
+    LedIndicator led;
+    led.resize(led.minimumSizeHint());
+    return paintedLayout(led).lamp.width();
+}
+
+// #223: the label columns of the tests from the minimum up: the labels of the reports, both shapes, and a larger font
+void addLabelColumns()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<LedIndicator::LedShape>("shape");
+    QTest::addColumn<double>("fontScale");
+}
+
+void applyLabelColumns(LedIndicator &led, const QString &text, LedIndicator::LedShape shape, double fontScale)
+{
+    if (fontScale != 1.0) led.setFont(FontTest::scaledFont(fontScale));
+    led.setShape(shape);
+    led.setLabelText(text);
+}
+
 } // namespace
 
 class tst_LedIndicator : public QObject
@@ -107,6 +131,12 @@ private Q_SLOTS:
     void minimumFollowsTextAndFont();
     void minimumFollowsScreen_data();
     void minimumFollowsScreen();
+    void labelWholeAtSizeHintWidth_data();
+    void labelWholeAtSizeHintWidth();
+    void labelClearFromMinimumUp_data();
+    void labelClearFromMinimumUp();
+    void labelInkInsideBoxAndClearOfLamp_data();
+    void labelInkInsideBoxAndClearOfLamp();
 };
 
 void tst_LedIndicator::defaultValues()
@@ -394,6 +424,165 @@ void tst_LedIndicator::minimumFollowsScreen()
         [](LedIndicator &led) { led.setLabelText(QStringLiteral("AUX PUMP")); }, dpr, dpi, &minimumChanged);
     if (QTest::currentTestFailed()) return;
     if (dpi != 96) QVERIFY2(minimumChanged, "the minimum of the labelled LED does not follow the logical DPI");
+}
+
+void tst_LedIndicator::labelWholeAtSizeHintWidth_data()
+{
+    addLabelColumns();
+    QTest::addColumn<int>("height");
+    for (const QString &text : {QStringLiteral("RUN"), QStringLiteral("WARN"), QStringLiteral("FAULT"),
+                                QStringLiteral("AUX PUMP")}) {
+        for (int height : {33, 40, 60, 118}) {
+            QTest::addRow("%s, height %d", qPrintable(text), height)
+                << text << LedIndicator::LedShape::Circular << 1.0 << height;
+            QTest::addRow("%s, height %d, rectangular", qPrintable(text), height)
+                << text << LedIndicator::LedShape::Rectangular << 1.0 << height;
+        }
+    }
+}
+
+// #223: at its sizeHint() width a labelled LED draws its whole label at any height (the heights of the report: 33, 40,
+// and 60 with setFixedHeight(), 118 in a generated example), and the lamp keeps off it
+void tst_LedIndicator::labelWholeAtSizeHintWidth()
+{
+    QFETCH(QString, text);
+    QFETCH(LedIndicator::LedShape, shape);
+    QFETCH(double, fontScale);
+    QFETCH(int, height);
+    LedIndicator led;
+    applyLabelColumns(led, text, shape, fontScale);
+    led.resize(led.sizeHint().width(), height);
+    checkLabelClear(led, QStringLiteral("sizeHint() width"));
+    if (QTest::currentTestFailed()) return;
+    QVERIFY2(paintedLayout(led).lamp.width() >= minimumLampWidth(),
+             qPrintable(QStringLiteral("lamp %1 px wide").arg(paintedLayout(led).lamp.width())));
+}
+
+void tst_LedIndicator::labelClearFromMinimumUp_data()
+{
+    addLabelColumns();
+    for (const QString &text : {QStringLiteral("RUN"), QStringLiteral("AUX PUMP")}) {
+        QTest::addRow("%s, circular", qPrintable(text)) << text << LedIndicator::LedShape::Circular << 1.0;
+        QTest::addRow("%s, rectangular", qPrintable(text)) << text << LedIndicator::LedShape::Rectangular << 1.0;
+        QTest::addRow("%s, 1.5x font", qPrintable(text)) << text << LedIndicator::LedShape::Circular << 1.5;
+        QTest::addRow("%s, 2x font", qPrintable(text)) << text << LedIndicator::LedShape::Rectangular << 2.0;
+    }
+}
+
+// #221, #223: from minimumSizeHint() up, in both directions and at the wide and short and the narrow and tall sizes,
+// the label is drawn whole and the lamp keeps off it; the lamp is never smaller than that of the 16x16 minimum, and
+// where the width leaves room it is as large as the height allows (min(height - 4, 36) px, as before)
+void tst_LedIndicator::labelClearFromMinimumUp()
+{
+    QFETCH(QString, text);
+    QFETCH(LedIndicator::LedShape, shape);
+    QFETCH(double, fontScale);
+    LedIndicator led;
+    applyLabelColumns(led, text, shape, fontScale);
+    const QSize minimum = led.minimumSizeHint();
+    const double smallestLamp = minimumLampWidth();
+    for (int dw : {0, 1, 2, 3, 5, 8, 13, 21, 34, 400}) {
+        for (int dh : {0, 1, 2, 3, 5, 8, 13, 17, 18, 19, 20, 21, 24, 34, 55, 400}) {
+            led.resize(minimum.width() + dw, minimum.height() + dh);
+            const QString where = QStringLiteral("minimum %1x%2 + (%3, %4)")
+                                      .arg(minimum.width()).arg(minimum.height()).arg(dw).arg(dh);
+            checkLabelClear(led, where);
+            if (QTest::currentTestFailed()) return;
+            const double lamp = paintedLayout(led).lamp.width();
+            QVERIFY2(lamp >= smallestLamp,
+                     qPrintable(QStringLiteral("%1: lamp %2 px, the 16x16 minimum draws %3 px")
+                                    .arg(where).arg(lamp).arg(smallestLamp)));
+            if (dw == 400) {
+                QVERIFY2(lamp == std::min(led.height() - 4.0, 36.0),
+                         qPrintable(QStringLiteral("%1: lamp %2 px with room to spare").arg(where).arg(lamp)));
+            }
+        }
+    }
+}
+
+void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp_data()
+{
+    addLabelColumns();
+    QTest::addColumn<QString>("size");
+    for (const QString &text : {QStringLiteral("RUN"), QStringLiteral("WARN"), QStringLiteral("FAULT"),
+                                QStringLiteral("AUX PUMP")}) {
+        for (const QString &size : {QStringLiteral("minimum"), QStringLiteral("hint, height 33"),
+                                    QStringLiteral("hint, height 40"), QStringLiteral("hint, height 60"),
+                                    QStringLiteral("hint, height 118"), QStringLiteral("wide and short"),
+                                    QStringLiteral("narrow and tall")}) {
+            QTest::addRow("%s, %s", qPrintable(text), qPrintable(size))
+                << text << LedIndicator::LedShape::Circular << 1.0 << size;
+        }
+        QTest::addRow("%s, hint, height 60, rectangular", qPrintable(text))
+            << text << LedIndicator::LedShape::Rectangular << 1.0 << QStringLiteral("hint, height 60");
+        QTest::addRow("%s, minimum, 2x font", qPrintable(text))
+            << text << LedIndicator::LedShape::Circular << 2.0 << QStringLiteral("minimum");
+    }
+}
+
+// #221, #223, on the pixels: the ink of the label (the pixels that change with textColor) lies inside the line box of
+// the label as laid out, widened by kRasterMargin, and no pixel of it is on the lamp. With the glyphs of the label in
+// the font, the ink covers the whole text: it reaches both ends of the ink box that the metrics give
+// (tightBoundingRect() at the origin of the label) to within kRasterMargin. Without them (no font: each glyph a box) the
+// weaker property: there is ink in the cell of the last character, so no glyph is cut off
+void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp()
+{
+    QFETCH(QString, text);
+    QFETCH(LedIndicator::LedShape, shape);
+    QFETCH(double, fontScale);
+    QFETCH(QString, size);
+    LedIndicator led;
+    applyLabelColumns(led, text, shape, fontScale);
+    const QSize minimum = led.minimumSizeHint();
+    if (size == QLatin1String("minimum")) {
+        led.resize(minimum);
+    } else if (size == QLatin1String("wide and short")) {
+        led.resize(minimum.width() + 400, minimum.height());
+    } else if (size == QLatin1String("narrow and tall")) {
+        led.resize(minimum.width(), minimum.height() + 400);
+    } else {
+        led.resize(led.sizeHint().width(), size.section(QLatin1Char(' '), -1).toInt());
+    }
+
+    led.setTextColor(Qt::white);
+    const QImage white = renderLed(led);
+    const LedLayout layout = LedIndicatorTestAccess::lastLayout(led);
+    led.setTextColor(Qt::red);
+    const QImage red = renderLed(led);
+    const qreal dpr = white.devicePixelRatio();
+    const QVector<QPoint> ink = TextInk::differingPixels(white, red);
+    const QString where = QStringLiteral("%1x%2 (DPR %3): lamp %4, label box %5")
+                              .arg(led.width()).arg(led.height()).arg(dpr)
+                              .arg(rectText(layout.lamp), rectText(layout.labelBox));
+    QVERIFY2(!ink.isEmpty(), qPrintable(where + QStringLiteral(": no ink of the label")));
+
+    const QRectF allowed = layout.labelBox.adjusted(-internal::kRasterMargin, -internal::kRasterMargin,
+                                                    internal::kRasterMargin, internal::kRasterMargin);
+    QRectF inkBox;
+    for (const QPoint &p : ink) {
+        const QRectF pixel(p.x() / dpr, p.y() / dpr, 1.0 / dpr, 1.0 / dpr);
+        inkBox = inkBox.isNull() ? pixel : inkBox.united(pixel);
+        QVERIFY2(pixel.left() >= allowed.left() && pixel.right() <= allowed.right() && pixel.top() >= allowed.top()
+                     && pixel.bottom() <= allowed.bottom(),
+                 qPrintable(QStringLiteral("%1: ink pixel %2 outside the label box + kRasterMargin")
+                                .arg(where, rectText(pixel))));
+        QVERIFY2(!pixel.intersects(layout.lamp),
+                 qPrintable(QStringLiteral("%1: ink pixel %2 on the lamp").arg(where, rectText(pixel))));
+    }
+
+    const QFontMetricsF fm(led.font(), &led);
+    if (FontTest::glyphsInFont(led.font(), {text})) {
+        const QRectF tight = fm.tightBoundingRect(text).translated(layout.labelOrigin);
+        QVERIFY2(inkBox.left() <= tight.left() + internal::kRasterMargin
+                     && inkBox.right() >= tight.right() - internal::kRasterMargin,
+                 qPrintable(QStringLiteral("%1: ink %2 does not cover the text %3")
+                                .arg(where, rectText(inkBox), rectText(tight))));
+    } else {
+        const double lastCell = layout.labelOrigin.x() + fm.horizontalAdvance(text.chopped(1));
+        QVERIFY2(inkBox.right() > lastCell,
+                 qPrintable(QStringLiteral("%1: no ink right of %2, the last character is cut off")
+                                .arg(where).arg(lastCell)));
+    }
 }
 
 QTEST_MAIN(tst_LedIndicator)
