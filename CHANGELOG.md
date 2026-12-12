@@ -47,6 +47,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`CircularBargraph`: the readout follows the size of the widget font** (#64): with a font larger than the application
   font the value and the unit grow until they fill the pod, never smaller; the pod, the segments and `minimumSizeHint()`
   do not change. Check bargraphs given a larger font. See [CircularBargraph](docs/widgets.md#circularbargraph).
+- **`LedIndicator`: with a label, `minimumSizeHint()` is no longer 16 × 16** (#221): it holds the whole label ("RUN":
+  51 × 16 with DejaVu Sans 9 pt at 96 dpi), so a row of labelled LEDs can no longer be squeezed below the width of its
+  labels, and the windows that hold one get a larger minimum. Check those layouts. See
+  [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Added
 - **`operatorActive` on `IndustrialKnob`, `IndustrialSlider` and `ThumbwheelSwitch`** (#241): `isOperatorActive()` and
@@ -110,8 +114,15 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **`CircularBargraph`: the readout follows the size of the widget font** (#64, rule (b) of #51): its preferred size
   scales with the ratio to the application font, within the pod, which does not; a larger font never makes the readout
   smaller nor leaves out a part of it. See [CircularBargraph](docs/widgets.md#circularbargraph).
+- **`LedIndicator`: the minimum size holds the label, and the lamp leaves the label its room** (#221, #223):
+  `minimumSizeHint()` of a labelled LED is the margins, a 12 px lamp, the spacing and the whole label, and follows the
+  text, the font and the logical DPI; where the label would pass the right edge the lamp is smaller (down to 12 px)
+  instead. `sizeHint()` and the size policy do not change. See [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Fixed
+- **`LedIndicator`: the label is no longer clipped** (#221, #223): a layout could squeeze a labelled LED to its 16 × 16
+  minimum, and at its `sizeHint()` width a LED taller than 34 px drew a lamp of up to 36 px over the room of the label
+  ("RUN" drawn as "RU"). See [LedIndicator](docs/widgets.md#ledindicator).
 - **`RadialGauge`: the scale labels keep off the ticks and the pivot** (#290): near the minimum size they touched the
   ticks with the application font (up to about 7 px of overlap), and a label pulled inward could reach the pivot cap.
   Each label now moves inward as far as its box needs. See [RadialGauge](docs/widgets.md#radialgauge).

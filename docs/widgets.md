@@ -329,6 +329,20 @@ LED indicator lamp (`qiw::LedIndicator`).
 - **State**: `on`, with `toggle()`, and blinking (`blinking`) at `blinkRateMs`.
 - **Label**: `labelText`, drawn in `textColor` (or the palette's window text colour when `textColor` is not set).
 - **Interaction**: optional (`clickable`), emitting `clicked()`.
+- **Size** (#221, #223): without a label the lamp is the largest square that fits 2 px inside the widget;
+  `minimumSizeHint()` is 16 × 16 and `sizeHint()` 28 × 28. With a label the lamp is on the left and the label after it,
+  8 px apart, with 2 px margins:
+  - `minimumSizeHint()` holds the whole label, never elided: 2 + 12 (the lamp of the 16 × 16 minimum) + 8 + the width
+    of the label as drawn (its advance, or more where the last glyph overhangs it) + 2 px, rounded up; the height is the
+    line height of the font, at least 16 px. "RUN" needs 51 × 16 with DejaVu Sans 9 pt at 96 dpi, "AUX PUMP"
+    87 × 16. The minimum follows the text, the font and the logical DPI, and the layout is told (`updateGeometry()`).
+    A row of labelled LEDs cannot be made narrower than its labels.
+  - `sizeHint()` reserves a 28 px lamp: 28 + 8 + text width + 4 by the larger of 28 and the line height + 4.
+  - The lamp is as large as the height allows (height − 4, at most 36 px), but no larger than the room the label leaves
+    before the right edge, and never under 12 px where the height allows it; its side is a whole number of pixels. A
+    widget taller than its `sizeHint()` keeps the label whole: the lamp stops growing where the label needs the room.
+  - From `minimumSizeHint()` up, at every height, the label is drawn whole, inside the widget, and the lamp does not
+    reach it. Below the minimum (a fixed size smaller than it) the label can be cut at the right edge.
 
 ## IndustrialKnob
 
