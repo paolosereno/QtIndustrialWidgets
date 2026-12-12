@@ -8,8 +8,16 @@
 #include <QtGui/QPainter>
 #include <QtGui/QPalette>
 #include <QtGui/QPixmap>
+#include <QtWidgets/QHBoxLayout>
+
+#include "FontTestUtils.h"
+#include "ScreenChangeTestUtils.h"
+#include "internal/LedIndicatorTestAccess.h"
+#include "internal/RasterMargin.h"
 
 using namespace QtIndustrialWidgets;
+using internal::LedIndicatorTestAccess;
+using internal::LedLayout;
 
 namespace {
 
@@ -34,6 +42,46 @@ void setPaletteText(LedIndicator &led, const QColor &color)
     led.setPalette(pal);
 }
 
+// #221, #223: the geometry of a paint of the LED at its current size (the test hook)
+LedLayout paintedLayout(LedIndicator &led)
+{
+    renderLed(led);
+    return LedIndicatorTestAccess::lastLayout(led);
+}
+
+QString rectText(const QRectF &r)
+{
+    return QStringLiteral("(%1, %2 %3x%4)").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+}
+
+// #221, #223: at the current size of a LED with a label, the label is drawn whole (its line box inside the widget)
+// and the lamp, inside the widget, keeps off it. Reports failures through QtTest
+void checkLabelClear(LedIndicator &led, const QString &where)
+{
+    const LedLayout layout = paintedLayout(led);
+    const QRectF widget(QPointF(0.0, 0.0), QSizeF(led.size()));
+    const QString what = QStringLiteral("%1, \"%2\" at %3x%4: lamp %5, label box %6")
+                             .arg(where, led.labelText()).arg(led.width()).arg(led.height())
+                             .arg(rectText(layout.lamp), rectText(layout.labelBox));
+    QVERIFY2(!layout.lamp.isEmpty(), qPrintable(what + QStringLiteral(": no lamp")));
+    QVERIFY2(!layout.labelBox.isEmpty(), qPrintable(what + QStringLiteral(": no label")));
+    QVERIFY2(layout.labelBox.left() >= 0.0 && layout.labelBox.right() <= widget.right()
+                 && layout.labelBox.top() >= 0.0 && layout.labelBox.bottom() <= widget.bottom(),
+             qPrintable(what + QStringLiteral(": the label is not inside the widget")));
+    QVERIFY2(layout.lamp.left() >= 0.0 && layout.lamp.right() <= widget.right() && layout.lamp.top() >= 0.0
+                 && layout.lamp.bottom() <= widget.bottom(),
+             qPrintable(what + QStringLiteral(": the lamp is not inside the widget")));
+    QVERIFY2(!layout.lamp.intersects(layout.labelBox) && layout.lamp.right() <= layout.labelBox.left(),
+             qPrintable(what + QStringLiteral(": the lamp reaches the label")));
+}
+
+// The labels of the reports of #221 and #223
+QStringList issueLabels()
+{
+    return {QStringLiteral("RUN"),    QStringLiteral("WARN"),   QStringLiteral("FAULT"),
+            QStringLiteral("AUX PUMP"), QStringLiteral("PUMP A"), QStringLiteral("VALVE C")};
+}
+
 } // namespace
 
 class tst_LedIndicator : public QObject
@@ -52,6 +100,13 @@ private Q_SLOTS:
     void labelUsesTextColor();
     void textColorDefaultFollowsPalette();
     void textColorSignal();
+    void minimumKeepsLabelsInNarrowLayout();
+    void minimumHoldsWholeLabel_data();
+    void minimumHoldsWholeLabel();
+    void minimumWithoutLabel();
+    void minimumFollowsTextAndFont();
+    void minimumFollowsScreen_data();
+    void minimumFollowsScreen();
 };
 
 void tst_LedIndicator::defaultValues()
@@ -216,6 +271,129 @@ void tst_LedIndicator::textColorSignal()
     QCOMPARE(spy.count(), 2);
     led.setTextColor(QColor());
     QCOMPARE(spy.count(), 2);
+}
+
+// #221: three labelled LEDs in a row narrower than their size hints (the report: a window resized to 160x60). The
+// layout must not give a LED less than its minimum, and that minimum keeps its whole label clear of the lamp
+void tst_LedIndicator::minimumKeepsLabelsInNarrowLayout()
+{
+    QWidget window;
+    auto *row = new QHBoxLayout(&window);
+    QList<LedIndicator *> leds;
+    for (const QString &text : {QStringLiteral("PUMP A"), QStringLiteral("PUMP B"), QStringLiteral("VALVE C")}) {
+        auto *led = new LedIndicator(&window);
+        led->setLabelText(text);
+        row->addWidget(led);
+        leds.append(led);
+    }
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    window.resize(160, 60);
+    QCoreApplication::sendPostedEvents(&window, QEvent::LayoutRequest);
+    for (LedIndicator *led : leds) {
+        const QString where = QStringLiteral("window %1x%2 (minimum %3x%4)")
+                                  .arg(window.width()).arg(window.height())
+                                  .arg(window.minimumSizeHint().width()).arg(window.minimumSizeHint().height());
+        QVERIFY2(led->width() >= led->minimumSizeHint().width(), qPrintable(where));
+        checkLabelClear(*led, where);
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
+void tst_LedIndicator::minimumHoldsWholeLabel_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<LedIndicator::LedShape>("shape");
+    QTest::addColumn<double>("fontScale");
+    for (const QString &text : issueLabels()) {
+        QTest::addRow("%s, circular", qPrintable(text)) << text << LedIndicator::LedShape::Circular << 1.0;
+        QTest::addRow("%s, rectangular", qPrintable(text)) << text << LedIndicator::LedShape::Rectangular << 1.0;
+        QTest::addRow("%s, 1.5x font", qPrintable(text)) << text << LedIndicator::LedShape::Circular << 1.5;
+    }
+}
+
+// #221: at its minimumSizeHint() a labelled LED draws its whole label, clear of the lamp, and its minimum is at least
+// as wide as the text
+void tst_LedIndicator::minimumHoldsWholeLabel()
+{
+    QFETCH(QString, text);
+    QFETCH(LedIndicator::LedShape, shape);
+    QFETCH(double, fontScale);
+    LedIndicator led;
+    if (fontScale != 1.0) led.setFont(FontTest::scaledFont(fontScale));
+    led.setShape(shape);
+    led.setLabelText(text);
+    const QSize minimum = led.minimumSizeHint();
+    QVERIFY2(minimum.width() >= QFontMetricsF(led.font(), &led).horizontalAdvance(text),
+             qPrintable(QStringLiteral("minimum %1x%2").arg(minimum.width()).arg(minimum.height())));
+    led.resize(minimum);
+    checkLabelClear(led, QStringLiteral("minimumSizeHint()"));
+}
+
+// #221: without a label the minimum stays 16x16, also after a label is removed
+void tst_LedIndicator::minimumWithoutLabel()
+{
+    LedIndicator led;
+    QCOMPARE(led.minimumSizeHint(), QSize(16, 16));
+    led.setShape(LedIndicator::LedShape::Rectangular);
+    QCOMPARE(led.minimumSizeHint(), QSize(16, 16));
+    led.setLabelText(QStringLiteral("AUX PUMP"));
+    QVERIFY(led.minimumSizeHint() != QSize(16, 16));
+    led.setLabelText(QString());
+    QCOMPARE(led.minimumSizeHint(), QSize(16, 16));
+}
+
+// #221: the minimum follows the text and the font of the label, and a layout gets the new minimum (updateGeometry())
+void tst_LedIndicator::minimumFollowsTextAndFont()
+{
+    QWidget window;
+    auto *row = new QHBoxLayout(&window);
+    row->setContentsMargins(0, 0, 0, 0);
+    auto *led = new LedIndicator(&window);
+    led->setLabelText(QStringLiteral("RUN"));
+    row->addWidget(led);
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    QCoreApplication::sendPostedEvents(&window, QEvent::LayoutRequest);
+    const QSize run = led->minimumSizeHint();
+    QCOMPARE(row->minimumSize(), run);
+
+    led->setLabelText(QStringLiteral("AUX PUMP"));
+    QCoreApplication::sendPostedEvents(&window, QEvent::LayoutRequest);
+    const QSize aux = led->minimumSizeHint();
+    QVERIFY2(aux.width() > run.width(),
+             qPrintable(QStringLiteral("minimum width %1 for RUN, %2 for AUX PUMP").arg(run.width()).arg(aux.width())));
+    QCOMPARE(row->minimumSize(), aux);
+    led->resize(aux);
+    checkLabelClear(*led, QStringLiteral("minimum after setLabelText()"));
+    if (QTest::currentTestFailed()) return;
+
+    led->setFont(FontTest::scaledFont(2.0));
+    QCoreApplication::sendPostedEvents(&window, QEvent::LayoutRequest);
+    const QSize larger = led->minimumSizeHint();
+    QVERIFY2(larger.width() > aux.width(),
+             qPrintable(QStringLiteral("minimum width %1, %2 with the 2x font").arg(aux.width()).arg(larger.width())));
+    QCOMPARE(row->minimumSize(), larger);
+    led->resize(larger);
+    checkLabelClear(*led, QStringLiteral("minimum after setFont()"));
+}
+
+void tst_LedIndicator::minimumFollowsScreen_data()
+{
+    ScreenChange::addScreens();
+}
+
+// #221: on a screen of another logical DPI the text, and so the minimum, of a labelled LED changes: the widget and its
+// layout get the minimum of a LED made on that screen, and the pixels are the same (ScreenChangeTestUtils.h)
+void tst_LedIndicator::minimumFollowsScreen()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    bool minimumChanged = false;
+    ScreenChange::checkScreenChange<LedIndicator>(
+        [](LedIndicator &led) { led.setLabelText(QStringLiteral("AUX PUMP")); }, dpr, dpi, &minimumChanged);
+    if (QTest::currentTestFailed()) return;
+    if (dpi != 96) QVERIFY2(minimumChanged, "the minimum of the labelled LED does not follow the logical DPI");
 }
 
 QTEST_MAIN(tst_LedIndicator)

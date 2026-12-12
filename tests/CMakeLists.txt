@@ -143,6 +143,7 @@ set_target_properties(tst_RadialGaugeLayout PROPERTIES
 add_dpr_tests(tst_RadialGaugeLayout)
 add_industrial_widget_test(tst_SevenSegmentDisplay)
 add_industrial_widget_test(tst_LedIndicator)
+target_include_directories(tst_LedIndicator PRIVATE ${PROJECT_SOURCE_DIR}/src)
 # #246: the limits of IndustrialKnob and IndustrialSlider as properties, through the meta-object
 add_industrial_widget_test(tst_ValueLimitProperties)
 add_executable(tst_IndustrialKnob
