@@ -4,6 +4,8 @@
 
 #include <QtIndustrialWidgets/LedIndicator.h>
 
+#include "internal/LedIndicator_p.h"
+
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPaintEvent>
@@ -15,27 +17,6 @@
 #include <algorithm>
 
 namespace QtIndustrialWidgets {
-
-class LedIndicatorPrivate {
-public:
-    bool m_on{true};
-    bool m_blinking{false};
-    bool m_blinkState{true};
-    int m_blinkRateMs{500};
-
-    QColor m_onColor{QColor(46, 204, 113)};
-    QColor m_offColor{QColor(15, 60, 35)};
-    QColor m_bezelColor{QColor(60, 70, 85)};
-    bool m_bezelVisible{true};
-    bool m_glowEffect{true};
-    LedIndicator::LedShape m_shape{LedIndicator::LedShape::Circular};
-    QString m_labelText;
-    QColor m_textColor; // invalid: follow QPalette::WindowText
-    bool m_clickable{false};
-
-    QTimer m_blinkTimer;
-};
-
 
 
 LedIndicator::LedIndicator(QWidget *parent)
@@ -254,9 +235,11 @@ void LedIndicator::paintEvent(QPaintEvent *)
         ledRect = QRectF((w - side) * 0.5, (h - side) * 0.5, side, side);
     }
 
+    d_ptr->m_lastLayout = internal::LedLayout{};
     if (ledRect.width() <= 4.0 || ledRect.height() <= 4.0) {
         return;
     }
+    d_ptr->m_lastLayout.lamp = ledRect;
 
     const QPointF center = ledRect.center();
     const double radius = ledRect.width() * 0.5;
@@ -393,7 +376,10 @@ void LedIndicator::paintEvent(QPaintEvent *)
     // 4. Draw Label Text (if present)
     if (!d_ptr->m_labelText.isEmpty()) {
         painter.setPen(d_ptr->m_textColor.isValid() ? d_ptr->m_textColor : palette().color(QPalette::WindowText));
-        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, d_ptr->m_labelText);
+        QRectF drawn;
+        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, d_ptr->m_labelText, &drawn);
+        d_ptr->m_lastLayout.labelBox = drawn;
+        d_ptr->m_lastLayout.labelOrigin = QPointF(drawn.left(), drawn.top() + QFontMetricsF(painter.font(), this).ascent());
     }
 }
 
