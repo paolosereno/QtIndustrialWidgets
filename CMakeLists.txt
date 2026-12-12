@@ -34,7 +34,7 @@ message(STATUS "QtIndustrialWidgets: Using Qt ${Qt6_VERSION}")
 
 # Options
 option(BUILD_DESIGNER_PLUGIN "Build the Qt Designer plugin" ON)
-option(BUILD_EXAMPLES "Build the gallery showcase application" ON)
+option(BUILD_EXAMPLES "Build the example applications (gallery, CSV chart viewer)" ON)
 option(BUILD_TESTS "Build the unit test suite" ON)
 option(BUILD_DOCS "Build API documentation using Doxygen" ON)
 
@@ -66,9 +66,10 @@ if(BUILD_DESIGNER_PLUGIN)
     add_subdirectory(plugin)
 endif()
 
-# Showcase Gallery example application
+# Example applications: the showcase gallery and the CSV chart viewer
 if(BUILD_EXAMPLES)
     add_subdirectory(examples/gallery)
+    add_subdirectory(examples/CsvChartViewer)
 endif()
 
 # Unit tests suite
