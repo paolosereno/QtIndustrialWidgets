@@ -15,6 +15,9 @@
 namespace QtIndustrialWidgets {
 
 class LedIndicatorPrivate;
+namespace internal {
+class LedIndicatorTestAccess;
+}
 
 /**
  * \class LedIndicator
@@ -154,6 +157,7 @@ private:
 
     std::unique_ptr<LedIndicatorPrivate> d_ptr;
     Q_DECLARE_PRIVATE(LedIndicator)
+    friend class internal::LedIndicatorTestAccess; // test-only access; defined in src/internal/, not installed
 };
 
 } // namespace QtIndustrialWidgets

@@ -4,6 +4,8 @@
 
 #include <QtIndustrialWidgets/LedIndicator.h>
 
+#include "internal/LedIndicator_p.h"
+
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
 #include <QtGui/QPaintEvent>
@@ -13,30 +15,22 @@
 #include <QtGui/QFontMetrics>
 #include <QtCore/QTimer>
 #include <algorithm>
+#include <cmath>
 
 namespace QtIndustrialWidgets {
 
-class LedIndicatorPrivate {
-public:
-    bool m_on{true};
-    bool m_blinking{false};
-    bool m_blinkState{true};
-    int m_blinkRateMs{500};
+namespace {
 
-    QColor m_onColor{QColor(46, 204, 113)};
-    QColor m_offColor{QColor(15, 60, 35)};
-    QColor m_bezelColor{QColor(60, 70, 85)};
-    bool m_bezelVisible{true};
-    bool m_glowEffect{true};
-    LedIndicator::LedShape m_shape{LedIndicator::LedShape::Circular};
-    QString m_labelText;
-    QColor m_textColor; // invalid: follow QPalette::WindowText
-    bool m_clickable{false};
+constexpr int kLabelFlags = Qt::AlignLeft | Qt::AlignVCenter;
 
-    QTimer m_blinkTimer;
-};
+// #221, #223: the box of the label as paintEvent() draws it (drawText() with kLabelFlags): the advance of the text,
+// or more where the last glyph overhangs it, by the line height
+QSizeF labelSize(const QFont &font, const QPaintDevice *device, const QString &text)
+{
+    return QFontMetricsF(font, device).boundingRect(QRectF(), kLabelFlags, text).size();
+}
 
-
+} // namespace
 
 LedIndicator::LedIndicator(QWidget *parent)
     : QWidget(parent)
@@ -83,9 +77,19 @@ QSize LedIndicator::sizeHint() const
     return QSize(28, 28);
 }
 
+// #221: with a label, the smallest lamp, the spacing and the whole text (measured as the paint draws it) between the
+// two margins, and at least the line height of the text; without one, 16x16
 QSize LedIndicator::minimumSizeHint() const
 {
-    return QSize(16, 16);
+    if (d_ptr->m_labelText.isEmpty()) {
+        return QSize(internal::kLedMinimumSide, internal::kLedMinimumSide);
+    }
+    d_ptr->m_minimumDpi = logicalDpiY();
+    const QSizeF label = labelSize(font(), this, d_ptr->m_labelText);
+    const double width = internal::kLedMargin + internal::kLedMinimumLamp + internal::kLedLabelSpacing + label.width()
+                         + internal::kLedMargin;
+    return QSize(static_cast<int>(std::ceil(width)),
+                 std::max(internal::kLedMinimumSide, static_cast<int>(std::ceil(label.height()))));
 }
 
 QColor LedIndicator::calculateDefaultOffColor(const QColor &onCol) const
@@ -233,6 +237,12 @@ void LedIndicator::mousePressEvent(QMouseEvent *event)
 
 void LedIndicator::paintEvent(QPaintEvent *)
 {
+    // #221: on a screen of another logical DPI the minimum changes (the text follows it): the layout gets it, once
+    if (d_ptr->m_minimumDpi != 0.0 && d_ptr->m_minimumDpi != logicalDpiY()) {
+        d_ptr->m_minimumDpi = 0.0;
+        updateGeometry();
+    }
+
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setRenderHint(QPainter::TextAntialiasing, true);
@@ -246,17 +256,26 @@ void LedIndicator::paintEvent(QPaintEvent *)
     QRectF textRect;
 
     if (!d_ptr->m_labelText.isEmpty()) {
-        double ledSize = std::min(h - 4.0, 36.0);
-        ledRect = QRectF(2.0, (h - ledSize) * 0.5, ledSize, ledSize);
-        textRect = QRectF(ledRect.right() + 8.0, 0.0, w - ledRect.right() - 8.0, h);
+        // #223: the label keeps its room, up to the right edge; the lamp takes what is left, up to 36 px and to the
+        // height, never below the lamp of the minimum. So the lamp changes only where the label would pass the edge.
+        // In whole pixels, as before, so that the label starts on a whole pixel (the glyphs are placed on the grid)
+        const double labelWidth = labelSize(font(), this, d_ptr->m_labelText).width();
+        const double room = std::floor(w - internal::kLedMargin - internal::kLedLabelSpacing - labelWidth);
+        const double ledSize = std::min({h - 2.0 * internal::kLedMargin, internal::kLedMaximumLamp,
+                                         std::max(room, internal::kLedMinimumLamp)});
+        ledRect = QRectF(internal::kLedMargin, (h - ledSize) * 0.5, ledSize, ledSize);
+        textRect = QRectF(ledRect.right() + internal::kLedLabelSpacing, 0.0,
+                          w - ledRect.right() - internal::kLedLabelSpacing, h);
     } else {
         double side = std::min(w, h) - 4.0;
         ledRect = QRectF((w - side) * 0.5, (h - side) * 0.5, side, side);
     }
 
+    d_ptr->m_lastLayout = internal::LedLayout{};
     if (ledRect.width() <= 4.0 || ledRect.height() <= 4.0) {
         return;
     }
+    d_ptr->m_lastLayout.lamp = ledRect;
 
     const QPointF center = ledRect.center();
     const double radius = ledRect.width() * 0.5;
@@ -393,7 +412,10 @@ void LedIndicator::paintEvent(QPaintEvent *)
     // 4. Draw Label Text (if present)
     if (!d_ptr->m_labelText.isEmpty()) {
         painter.setPen(d_ptr->m_textColor.isValid() ? d_ptr->m_textColor : palette().color(QPalette::WindowText));
-        painter.drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, d_ptr->m_labelText);
+        QRectF drawn;
+        painter.drawText(textRect, kLabelFlags, d_ptr->m_labelText, &drawn);
+        d_ptr->m_lastLayout.labelBox = drawn;
+        d_ptr->m_lastLayout.labelOrigin = QPointF(drawn.left(), drawn.top() + QFontMetricsF(painter.font(), this).ascent());
     }
 }
 
