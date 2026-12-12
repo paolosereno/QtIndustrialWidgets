@@ -520,11 +520,99 @@ void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp_data()
     }
 }
 
+namespace {
+
+// The ink of the label of a LED at its current size: the pixels that change with textColor (white, then red), with
+// their values in the white render, and the layout of that paint. Each colour is drawn twice and the first drawing is
+// discarded (option (a), #64): the first rasterization of a glyph in a process can differ from the later ones
+struct LabelInkRender {
+    QVector<QPoint> ink;
+    QImage white;
+    LedLayout layout;
+};
+
+// The LED rendered as renderLed() does, moved right by \a offset logical px in the image
+QImage renderLedAt(LedIndicator &led, int offset)
+{
+    const qreal dpr = led.devicePixelRatioF();
+    QImage img((QSizeF(led.width() + offset, led.height()) * dpr).toSize(), QImage::Format_ARGB32);
+    img.setDevicePixelRatio(dpr);
+    img.fill(QColor(30, 36, 48));
+    QPainter p(&img);
+    led.render(&p, QPoint(offset, 0), QRegion(), QWidget::RenderFlags());
+    p.end();
+    return img;
+}
+
+LabelInkRender labelInk(LedIndicator &led, int offset = 0)
+{
+    LabelInkRender r;
+    led.setTextColor(Qt::white);
+    renderLedAt(led, offset);
+    r.white = renderLedAt(led, offset);
+    r.layout = LedIndicatorTestAccess::lastLayout(led);
+    led.setTextColor(Qt::red);
+    renderLedAt(led, offset);
+    r.ink = TextInk::differingPixels(r.white, renderLedAt(led, offset));
+    return r;
+}
+
+// Ink profiles, per device column and per device row: the number of ink pixels and the sum of their values
+struct InkProfiles {
+    QMap<int, QPair<int, qint64>> columns;
+    QMap<int, QPair<int, qint64>> rows;
+};
+
+InkProfiles inkProfiles(const LabelInkRender &r, int dx)
+{
+    InkProfiles p;
+    for (const QPoint &pt : r.ink) {
+        const QRgb v = r.white.pixel(pt);
+        const qint64 sum = qRed(v) + qGreen(v) + qBlue(v);
+        auto &c = p.columns[pt.x() + dx];
+        c.first += 1;
+        c.second += sum;
+        auto &w = p.rows[pt.y()];
+        w.first += 1;
+        w.second += sum;
+    }
+    return p;
+}
+
+QString firstDifference(const QMap<int, QPair<int, qint64>> &a, const QMap<int, QPair<int, qint64>> &b)
+{
+    QSet<int> keys;
+    for (auto it = a.cbegin(); it != a.cend(); ++it) keys.insert(it.key());
+    for (auto it = b.cbegin(); it != b.cend(); ++it) keys.insert(it.key());
+    QList<int> sortedKeys = keys.values();
+    std::sort(sortedKeys.begin(), sortedKeys.end());
+    for (int k : sortedKeys) {
+        const auto va = a.value(k);
+        const auto vb = b.value(k);
+        if (va != vb) {
+            return QStringLiteral("%1: %2 px (sum %3) against %4 px (sum %5) in the reference")
+                .arg(k).arg(va.first).arg(va.second).arg(vb.first).arg(vb.second);
+        }
+    }
+    return QString();
+}
+
+} // namespace
+
 // #221, #223, on the pixels: the ink of the label (the pixels that change with textColor) lies inside the line box of
-// the label as laid out, widened by kRasterMargin, and no pixel of it is on the lamp. With the glyphs of the label in
-// the font, the ink covers the whole text: it reaches both ends of the ink box that the metrics give
-// (tightBoundingRect() at the origin of the label) to within kRasterMargin. Without them (no font: each glyph a box) the
-// weaker property: there is ink in the cell of the last character, so no glyph is cut off
+// the label as laid out, widened by kRasterMargin, and no pixel of it is on the lamp.
+// With the glyphs of the label in the font, the label is drawn whole: its ink equals that of a reference, the same LED
+// (label, shape, font, height; same process, same kind of device) 400 px wider, where the lamp is never limited and
+// nothing can be cut. The two labels start on whole logical pixels (the lamp is a whole number of pixels), so the shift
+// between their origins is known. At a fractional device pixel ratio a shift of whole logical pixels can be a fraction
+// of a device pixel, and the glyphs are then rasterized at another phase of the device grid (the ink is 1 device px
+// wider or narrower at DPR 1.25 and 1.5): so the reference is rendered moved right by the smallest whole number of
+// logical px (0 to 7) that makes the shift a whole number of device px. Its ink, moved by that shift, must then be the
+// same, column by column and row by row (number of ink pixels and sum of their values), exactly. At a device pixel
+// ratio where no such move exists, the width of the ink (its columns from the first to the last) and its rows (first
+// and last) must be the same, still exactly.
+// Without the glyphs (no font: each glyph a box) the weaker property of option (i): there is ink in the cell of the
+// last character, so no glyph is cut off
 void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp()
 {
     QFETCH(QString, text);
@@ -544,24 +632,20 @@ void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp()
         led.resize(led.sizeHint().width(), size.section(QLatin1Char(' '), -1).toInt());
     }
 
-    led.setTextColor(Qt::white);
-    const QImage white = renderLed(led);
-    const LedLayout layout = LedIndicatorTestAccess::lastLayout(led);
-    led.setTextColor(Qt::red);
-    const QImage red = renderLed(led);
-    const qreal dpr = white.devicePixelRatio();
-    const QVector<QPoint> ink = TextInk::differingPixels(white, red);
+    const LabelInkRender drawn = labelInk(led);
+    const LedLayout &layout = drawn.layout;
+    const qreal dpr = drawn.white.devicePixelRatio();
     const QString where = QStringLiteral("%1x%2 (DPR %3): lamp %4, label box %5")
                               .arg(led.width()).arg(led.height()).arg(dpr)
                               .arg(rectText(layout.lamp), rectText(layout.labelBox));
-    QVERIFY2(!ink.isEmpty(), qPrintable(where + QStringLiteral(": no ink of the label")));
+    QVERIFY2(!drawn.ink.isEmpty(), qPrintable(where + QStringLiteral(": no ink of the label")));
 
     const QRectF allowed = layout.labelBox.adjusted(-internal::kRasterMargin, -internal::kRasterMargin,
                                                     internal::kRasterMargin, internal::kRasterMargin);
-    QRectF inkBox;
-    for (const QPoint &p : ink) {
+    QRect inkDevice;
+    for (const QPoint &p : drawn.ink) {
         const QRectF pixel(p.x() / dpr, p.y() / dpr, 1.0 / dpr, 1.0 / dpr);
-        inkBox = inkBox.isNull() ? pixel : inkBox.united(pixel);
+        inkDevice |= QRect(p, QSize(1, 1));
         QVERIFY2(pixel.left() >= allowed.left() && pixel.right() <= allowed.right() && pixel.top() >= allowed.top()
                      && pixel.bottom() <= allowed.bottom(),
                  qPrintable(QStringLiteral("%1: ink pixel %2 outside the label box + kRasterMargin")
@@ -570,18 +654,49 @@ void tst_LedIndicator::labelInkInsideBoxAndClearOfLamp()
                  qPrintable(QStringLiteral("%1: ink pixel %2 on the lamp").arg(where, rectText(pixel))));
     }
 
-    const QFontMetricsF fm(led.font(), &led);
-    if (FontTest::glyphsInFont(led.font(), {text})) {
-        const QRectF tight = fm.tightBoundingRect(text).translated(layout.labelOrigin);
-        QVERIFY2(inkBox.left() <= tight.left() + internal::kRasterMargin
-                     && inkBox.right() >= tight.right() - internal::kRasterMargin,
-                 qPrintable(QStringLiteral("%1: ink %2 does not cover the text %3")
-                                .arg(where, rectText(inkBox), rectText(tight))));
-    } else {
+    if (!FontTest::glyphsInFont(led.font(), {text})) {
+        const QFontMetricsF fm(led.font(), &led);
         const double lastCell = layout.labelOrigin.x() + fm.horizontalAdvance(text.chopped(1));
-        QVERIFY2(inkBox.right() > lastCell,
+        QVERIFY2((inkDevice.right() + 1) / dpr > lastCell,
                  qPrintable(QStringLiteral("%1: no ink right of %2, the last character is cut off")
                                 .arg(where).arg(lastCell)));
+        return;
+    }
+
+    LedIndicator wide;
+    applyLabelColumns(wide, text, shape, fontScale);
+    wide.resize(led.width() + 400, led.height());
+    paintedLayout(wide);
+    const double originShift = layout.labelOrigin.x() - LedIndicatorTestAccess::lastLayout(wide).labelOrigin.x();
+    int offset = 0;
+    while (offset < 7 && (originShift - offset) * dpr != std::round((originShift - offset) * dpr)) ++offset;
+    const LabelInkRender reference = labelInk(wide, offset);
+    QCOMPARE(reference.layout.labelOrigin.y(), layout.labelOrigin.y());
+    QVERIFY(!reference.ink.isEmpty());
+    const double shift = (originShift - offset) * dpr;
+    const QString against = QStringLiteral("%1; reference %2x%3 moved by %4 px, lamp %5, label box %6, shift %7 device px")
+                                .arg(where).arg(wide.width()).arg(wide.height()).arg(offset)
+                                .arg(rectText(reference.layout.lamp), rectText(reference.layout.labelBox))
+                                .arg(shift);
+    if (shift == std::round(shift)) {
+        const InkProfiles mine = inkProfiles(drawn, 0);
+        const InkProfiles theirs = inkProfiles(reference, static_cast<int>(std::round(shift)));
+        QVERIFY2(mine.columns == theirs.columns,
+                 qPrintable(QStringLiteral("%1: the ink differs at column %2")
+                                .arg(against, firstDifference(mine.columns, theirs.columns))));
+        QVERIFY2(mine.rows == theirs.rows,
+                 qPrintable(QStringLiteral("%1: the ink differs at row %2")
+                                .arg(against, firstDifference(mine.rows, theirs.rows))));
+    } else {
+        QRect referenceDevice;
+        for (const QPoint &p : reference.ink) referenceDevice |= QRect(p, QSize(1, 1));
+        QVERIFY2(inkDevice.width() == referenceDevice.width() && inkDevice.top() == referenceDevice.top()
+                     && inkDevice.bottom() == referenceDevice.bottom(),
+                 qPrintable(QStringLiteral("%1: ink %2 x %3 (rows %4-%5), %6 x %7 (rows %8-%9) in the reference")
+                                .arg(against).arg(inkDevice.width()).arg(inkDevice.height())
+                                .arg(inkDevice.top()).arg(inkDevice.bottom())
+                                .arg(referenceDevice.width()).arg(referenceDevice.height())
+                                .arg(referenceDevice.top()).arg(referenceDevice.bottom())));
     }
 }
 

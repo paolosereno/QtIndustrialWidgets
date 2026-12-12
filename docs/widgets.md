@@ -333,8 +333,10 @@ LED indicator lamp (`qiw::LedIndicator`).
   `minimumSizeHint()` is 16 × 16 and `sizeHint()` 28 × 28. With a label the lamp is on the left and the label after it,
   8 px apart, with 2 px margins:
   - `minimumSizeHint()` holds the whole label, never elided: 2 + 12 (the lamp of the 16 × 16 minimum) + 8 + the width
-    of the label as drawn (its advance, or more where the last glyph overhangs it) + 2 px, rounded up; the height is the
-    line height of the font, at least 16 px. "RUN" needs 51 × 16 with DejaVu Sans 9 pt at 96 dpi, "AUX PUMP"
+    of the label + 2 px, rounded up. The width of the label is that of the box `drawText()` lays out for it
+    (`QFontMetricsF::boundingRect()` with the flags of the paint), not `horizontalAdvance()`: it is wider where the last
+    glyph overhangs its advance (about 1 px for "FAULT" with DejaVu Sans). The height is max(16, line height of the
+    font). "RUN" needs 51 × 16 with DejaVu Sans 9 pt at 96 dpi, "AUX PUMP"
     87 × 16. The minimum follows the text, the font and the logical DPI, and the layout is told (`updateGeometry()`).
     A row of labelled LEDs cannot be made narrower than its labels.
   - `sizeHint()` reserves a 28 px lamp: 28 + 8 + text width + 4 by the larger of 28 and the line height + 4.
