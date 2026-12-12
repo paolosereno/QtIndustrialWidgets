@@ -431,13 +431,21 @@ jobs:
           mkdir -p "$dir"
           # The 22 DejaVu files that fc-list shows on the Linux job (ubuntu-24.04), by name: with more or fewer files
           # Qt resolves other faces than on Linux (CI probe of #274)
-          for f in DejaVuMathTeXGyre.ttf DejaVuSans.ttf DejaVuSans-Bold.ttf DejaVuSans-BoldOblique.ttf \
-                   DejaVuSans-ExtraLight.ttf DejaVuSans-Oblique.ttf DejaVuSansCondensed.ttf DejaVuSansCondensed-Bold.ttf \
-                   DejaVuSansCondensed-BoldOblique.ttf DejaVuSansCondensed-Oblique.ttf DejaVuSansMono.ttf \
-                   DejaVuSansMono-Bold.ttf DejaVuSansMono-BoldOblique.ttf DejaVuSansMono-Oblique.ttf DejaVuSerif.ttf \
-                   DejaVuSerif-Bold.ttf DejaVuSerif-BoldItalic.ttf DejaVuSerif-Italic.ttf DejaVuSerifCondensed.ttf \
-                   DejaVuSerifCondensed-Bold.ttf DejaVuSerifCondensed-BoldItalic.ttf DejaVuSerifCondensed-Italic.ttf; do
-            unzip -q -o -j "$archive" "dejavu-fonts-ttf-2.37/ttf/$f" -d "$dir"
+          fonts=(DejaVuMathTeXGyre.ttf DejaVuSans.ttf DejaVuSans-Bold.ttf DejaVuSans-BoldOblique.ttf
+                 DejaVuSans-ExtraLight.ttf DejaVuSans-Oblique.ttf DejaVuSansCondensed.ttf DejaVuSansCondensed-Bold.ttf
+                 DejaVuSansCondensed-BoldOblique.ttf DejaVuSansCondensed-Oblique.ttf DejaVuSansMono.ttf
+                 DejaVuSansMono-Bold.ttf DejaVuSansMono-BoldOblique.ttf DejaVuSansMono-Oblique.ttf DejaVuSerif.ttf
+                 DejaVuSerif-Bold.ttf DejaVuSerif-BoldItalic.ttf DejaVuSerif-Italic.ttf DejaVuSerifCondensed.ttf
+                 DejaVuSerifCondensed-Bold.ttf DejaVuSerifCondensed-BoldItalic.ttf DejaVuSerifCondensed-Italic.ttf)
+          # The windows-2022 image no longer has unzip; 7-Zip is part of the image (on PATH) and extracts the named
+          # members in one call, without their folders (e), exiting non-zero on a damaged archive
+          command -v 7z > /dev/null || { echo "::error::7z is not on PATH"; exit 1; }
+          members=()
+          for f in "${fonts[@]}"; do members+=("dejavu-fonts-ttf-2.37/ttf/$f"); done
+          7z e -y -bso0 -bsp0 -o"$dir" "$archive" "${members[@]}" \
+            || { echo "::error::7z could not extract the DejaVu fonts"; exit 1; }
+          for f in "${fonts[@]}"; do
+            test -s "$dir/$f" || { echo "::error::$f was not extracted"; exit 1; }
           done
           test "$(find "$dir" -name '*.ttf' | wc -l)" -eq 22 || { echo "::error::not the 22 DejaVu files"; exit 1; }
           echo "22 fonts in $dir"
