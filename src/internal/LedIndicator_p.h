@@ -19,6 +19,15 @@
 namespace QtIndustrialWidgets {
 namespace internal {
 
+// Geometry of a LedIndicator with a label (#221, #223, docs/widgets.md): from the left, the margin, the lamp, the spacing,
+// the label, the margin. minimumSizeHint() and paintEvent() use the same constants.
+inline constexpr double kLedMargin = 2.0;        ///< Between the drawing and the widget edges
+inline constexpr double kLedLabelSpacing = 8.0;  ///< Between the lamp and the label
+inline constexpr double kLedPreferredLamp = 28.0; ///< Lamp of sizeHint()
+inline constexpr double kLedMaximumLamp = 36.0;  ///< Largest lamp
+inline constexpr int kLedMinimumSide = 16;       ///< Minimum width and height without a label (and minimum height with one)
+inline constexpr double kLedMinimumLamp = kLedMinimumSide - 2.0 * kLedMargin; ///< Smallest lamp, as at 16x16
+
 /// Geometry of the last paint of a LedIndicator, for its tests (#221, #223).
 struct LedLayout {
     QRectF lamp;         ///< The lamp: bezel, recess and lens (without the glow halo)
@@ -48,6 +57,9 @@ public:
     QTimer m_blinkTimer;
 
     internal::LedLayout m_lastLayout; // geometry of the last paintEvent(), for the tests
+    // Logical DPI of the last minimumSizeHint() with a label (0: none since): the paint tells the layout when the
+    // screen changes it, since the text, and so the minimum, follow it (#221)
+    double m_minimumDpi{0.0};
 };
 
 } // namespace QtIndustrialWidgets
