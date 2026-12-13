@@ -37,7 +37,7 @@ internal::SwitchLayoutInput layoutInput(const QWidget &w, const IndustrialSwitch
     in.orientation = d->m_orientation;
     in.positions = d->m_positionCount;
     in.guard = d->m_hasSafetyGuard;
-    in.font = w.font();
+    in.font = QFont(w.font(), &w); // #282: at the logical DPI of the widget, which font() can lag from Qt 6.6
     in.title = d->m_label;
     in.on = d->m_labelOn;
     in.off = d->m_labelOff;
@@ -130,11 +130,13 @@ QColor IndustrialSwitch::guardColor() const { Q_D(const IndustrialSwitch); retur
 
 
 // #44: both size hints depend on the font, orientation, positions, guard and texts; they are
-// computed when one of these changes (the font is compared by value, so setFont() is covered)
+// computed when one of these changes (the font is compared by value, so setFont() is covered). #282: and on the
+// logical DPI of the widget, at which the font is measured
 static void updateSizeHints(const IndustrialSwitch &w, const IndustrialSwitchPrivate *d)
 {
-    const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8")
+    const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9")
                             .arg(w.font().toString())
+                            .arg(w.logicalDpiY())
                             .arg(static_cast<int>(d->m_orientation))
                             .arg(d->m_positionCount)
                             .arg(d->m_hasSafetyGuard)
@@ -534,14 +536,15 @@ void IndustrialSwitch::renderStaticBackground()
     drawScrew(painter, QPointF(plateRect.left() + screwMargin, plateRect.bottom() - screwMargin), screwRadius);
     drawScrew(painter, QPointF(plateRect.right() - screwMargin, plateRect.bottom() - screwMargin), screwRadius);
 
-    // Title Label. #282: the texts are drawn at the logical DPI of the widget, at which the layout measures them, not
-    // at that of the pixmap (the primary screen): their fonts go through fontForTarget()
-    painter.setFont(font());
+    // Title Label. #282: the texts are measured (layoutOf()) and drawn at the logical DPI of the widget: the widget
+    // font at that DPI, and on the pixmap, which has the DPI of the primary screen, through fontForTarget()
+    const QFont widgetFont(font(), this);
+    d_ptr->m_cacheDpi = logicalDpiY();
     painter.setPen(d_ptr->m_textColor);
 
     const internal::SwitchLayout layout = layoutOf(*this, d_ptr.get());
     if (!d_ptr->m_label.isEmpty()) {
-        painter.setFont(internal::fontForTarget(internal::switchTitleFont(font()), this, &d_ptr->m_cachedBackground));
+        painter.setFont(internal::fontForTarget(internal::switchTitleFont(widgetFont), this, &d_ptr->m_cachedBackground));
         painter.drawText(layout.titleRect, Qt::AlignCenter | Qt::TextDontClip, d_ptr->m_label);
     }
 
@@ -549,7 +552,7 @@ void IndustrialSwitch::renderStaticBackground()
     // them, in rectangles wide enough for the text (#44). TextDontClip: the glyphs can exceed the
     // font advance by a pixel (as in #31 / #35); the rectangle only positions the label.
     const QRectF switchRect = layout.switchRect;
-    painter.setFont(internal::fontForTarget(internal::switchLabelFont(font()), this, &d_ptr->m_cachedBackground));
+    painter.setFont(internal::fontForTarget(internal::switchLabelFont(widgetFont), this, &d_ptr->m_cachedBackground));
     painter.setPen(d_ptr->m_textColor.lighter(110));
     painter.drawText(layout.onRect, layout.onAlign | Qt::TextDontClip, d_ptr->m_labelOn);
     painter.setPen(d_ptr->m_textColor.darker(110));
@@ -934,6 +937,13 @@ void IndustrialSwitch::drawSafetyGuard(QPainter &painter, const QRectF & /*switc
 
 void IndustrialSwitch::paintEvent(QPaintEvent * /*event*/)
 {
+    // #282: on a screen of another logical DPI the texts and the size hints change. From Qt 6.6 a move that changes
+    // only the logical DPI sends no FontChange, so the change is found here: the cache is drawn again and the layout
+    // told, once
+    if (d_ptr->m_cacheDpi != 0 && d_ptr->m_cacheDpi != logicalDpiY()) {
+        d_ptr->m_cacheValid = false;
+        updateGeometry();
+    }
     if (!d_ptr->m_cacheValid || d_ptr->m_cachedBackground.size() != size() * devicePixelRatioF()) {
         renderStaticBackground();
     }

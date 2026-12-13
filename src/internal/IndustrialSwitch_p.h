@@ -77,6 +77,7 @@ public:
 
     QPixmap m_cachedBackground;
     bool m_cacheValid = false;
+    int m_cacheDpi = 0; // #282: the logical DPI the cache was drawn at
     bool m_isDragging = false;
 
     // #183: every accessibility event of the switch goes through here. The observer is set by tests only
