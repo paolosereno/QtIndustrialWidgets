@@ -4,6 +4,7 @@
 
 #include <QtIndustrialWidgets/LevelMeter.h>
 
+#include "internal/FontScale.h"
 #include "internal/LevelMeterLayout.h"
 #include "internal/NumberFormat.h"
 #include "internal/ValueClassification.h"
@@ -72,6 +73,7 @@ public:
 
     QPixmap m_cachedBackground;
     bool m_cacheValid = false;
+    int m_cacheDpi = 0; // #282: the logical DPI the cache was drawn at
     qint64 m_lastDecayTime = 0;
 
     struct Changes {
@@ -198,8 +200,9 @@ QVector<double> LevelMeter::values() const
 
 QSize LevelMeter::sizeHint() const
 {
-    // #40: the scale margin comes from the widest label (36 px at least, as before)
-    const internal::LevelMeterScaleMetrics m = internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, font());
+    // #40: the scale margin comes from the widest label (36 px at least, as before); #282: at the widget DPI
+    const internal::LevelMeterScaleMetrics m =
+        internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, QFont(font(), this));
     QSize hint;
     if (d_ptr->m_orientation == Qt::Vertical) {
         const int scale = d_ptr->m_scaleVisible ? static_cast<int>(std::ceil(internal::levelMeterVerticalScaleMargin(m))) + 2 : 0;
@@ -215,8 +218,10 @@ QSize LevelMeter::sizeHint() const
 QSize LevelMeter::minimumSizeHint() const
 {
     // #40: from this size up every scale label is whole and, on a horizontal linear scale,
-    // neighbouring labels do not overlap; computed from the real font metrics
-    const internal::LevelMeterScaleMetrics m = internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, font());
+    // neighbouring labels do not overlap; computed from the real font metrics, at the logical DPI of the widget (#282:
+    // QFont(font(), this), since from Qt 6.6 font() keeps the old DPI after a move that changes only the logical DPI)
+    const internal::LevelMeterScaleMetrics m =
+        internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, QFont(font(), this));
     const QSize base = d_ptr->m_orientation == Qt::Vertical ? QSize(45, 100) : QSize(100, 45);
     return internal::levelMeterMinimumSize(d_ptr->m_orientation, d_ptr->m_channelCount, d_ptr->m_scaleVisible,
                                            !d_ptr->m_channelLabels.isEmpty(), !d_ptr->m_title.isEmpty(), m, base);
@@ -573,8 +578,9 @@ QVector<QRectF> LevelMeter::calculateBarRects(const QRectF &contentRect) const
     QVector<QRectF> rects;
     if (d_ptr->m_channelCount <= 0) return rects;
 
-    // #40: scale room from the real label widths (36 px at least for a vertical meter)
-    const internal::LevelMeterScaleMetrics metrics = internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, font());
+    // #40: scale room from the real label widths (36 px at least for a vertical meter); #282: at the widget DPI
+    const internal::LevelMeterScaleMetrics metrics =
+        internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, QFont(font(), this));
     double labelMargin = !d_ptr->m_channelLabels.isEmpty() ? 16.0 : 0.0;
     double titleMargin = !d_ptr->m_title.isEmpty() ? 18.0 : 0.0;
 
@@ -631,6 +637,11 @@ void LevelMeter::renderStaticBackground()
 
     QPainter painter(&d_ptr->m_cachedBackground);
     painter.setRenderHint(QPainter::Antialiasing);
+    // #282: the texts are measured and drawn at the logical DPI of the widget, at which minimumSizeHint() measures
+    // them: the widget font at that DPI (font() can keep the old one, see minimumSizeHint()), and on the pixmap, which
+    // has the DPI of the primary screen, through fontForTarget()
+    const QFont widgetFont(font(), this);
+    d_ptr->m_cacheDpi = logicalDpiY();
 
     QRectF chassisRect = rect().adjusted(3, 3, -3, -3);
 
@@ -657,10 +668,10 @@ void LevelMeter::renderStaticBackground()
     // Title
     QRectF contentRect = chassisRect.adjusted(8, 8, -8, -8);
     if (!d_ptr->m_title.isEmpty()) {
-        QFont titleFont = font();
+        QFont titleFont = widgetFont;
         titleFont.setBold(true);
-        titleFont.setPointSizeF(std::max(6.5, font().pointSizeF() * 0.8));
-        painter.setFont(titleFont);
+        titleFont.setPointSizeF(std::max(6.5, widgetFont.pointSizeF() * 0.8));
+        painter.setFont(internal::fontForTarget(titleFont, this, &d_ptr->m_cachedBackground));
         painter.setPen(d_ptr->m_textColor.lighter(120));
         QRectF titleRect(contentRect.left(), contentRect.top(), contentRect.width(), 14.0);
         painter.drawText(titleRect, Qt::AlignCenter, d_ptr->m_title);
@@ -669,10 +680,10 @@ void LevelMeter::renderStaticBackground()
     auto barRects = calculateBarRects(contentRect);
 
     // Channel Labels below/left of each bar
-    QFont labelFont = font();
+    QFont labelFont = widgetFont;
     labelFont.setBold(true);
-    labelFont.setPointSizeF(std::max(6.5, font().pointSizeF() * 0.75));
-    painter.setFont(labelFont);
+    labelFont.setPointSizeF(std::max(6.5, widgetFont.pointSizeF() * 0.75));
+    painter.setFont(internal::fontForTarget(labelFont, this, &d_ptr->m_cachedBackground));
     painter.setPen(d_ptr->m_textColor);
 
     for (int i = 0; i < barRects.size(); ++i) {
@@ -690,13 +701,13 @@ void LevelMeter::renderStaticBackground()
     // Scale graduation ticks & labels
     if (d_ptr->m_scaleVisible && !barRects.isEmpty()) {
         const QRectF &refBar = barRects.last();
-        QFont scaleFont = font();
-        scaleFont.setPointSizeF(std::max(6.0, font().pointSizeF() * 0.7));
-        painter.setFont(scaleFont);
+        QFont scaleFont = widgetFont;
+        scaleFont.setPointSizeF(std::max(6.0, widgetFont.pointSizeF() * 0.7));
+        painter.setFont(internal::fontForTarget(scaleFont, this, &d_ptr->m_cachedBackground));
 
         // Tick values, texts and the widest label (#40: labels are as wide as their text, never clipped)
         const std::vector<double> ticks = internal::levelMeterTicks(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit);
-        const internal::LevelMeterScaleMetrics metrics = internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, font());
+        const internal::LevelMeterScaleMetrics metrics = internal::levelMeterScaleMetrics(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, widgetFont);
 
         // #57: only the labels that keep the minimum gap are drawn (all ticks are)
         std::vector<double> centres;
@@ -706,7 +717,7 @@ void LevelMeter::renderStaticBackground()
                                                                    : refBar.left() + norm * refBar.width());
         }
         const std::vector<int> drawn = internal::levelMeterSelectLabels(
-            ticks, centres, internal::levelMeterLabelExtents(d_ptr->m_orientation, d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, font()),
+            ticks, centres, internal::levelMeterLabelExtents(d_ptr->m_orientation, d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit, widgetFont),
             metrics.linear, metrics.minGap);
 
         for (size_t index = 0; index < ticks.size(); ++index) {
@@ -964,6 +975,13 @@ void LevelMeter::drawContinuousBar(QPainter &painter, double val, double peakVal
 
 void LevelMeter::paintEvent(QPaintEvent * /*event*/)
 {
+    // #282: on a screen of another logical DPI the texts and the minimum change. From Qt 6.6 a move that changes only
+    // the logical DPI sends no FontChange, so the change is found here: the cache is drawn again and the layout told,
+    // once
+    if (d_ptr->m_cacheDpi != 0 && d_ptr->m_cacheDpi != logicalDpiY()) {
+        d_ptr->m_cacheValid = false;
+        updateGeometry();
+    }
     if (!d_ptr->m_cacheValid || d_ptr->m_cachedBackground.size() != size() * devicePixelRatioF()) {
         renderStaticBackground();
     }

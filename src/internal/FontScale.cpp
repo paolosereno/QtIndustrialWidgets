@@ -97,6 +97,16 @@ TextInkBox measureCenteredTextInk(const QString &text, const QFont &font, double
     return {left / dpr - center.x(), top / dpr - center.y(), (right + 1) / dpr - center.x(), (bottom + 1) / dpr - center.y()};
 }
 
+QFont fontForTarget(const QFont &font, const QPaintDevice *widget, const QPaintDevice *target)
+{
+    const int widgetDpi = widget->logicalDpiY();
+    const int targetDpi = target->logicalDpiY();
+    if (font.pointSizeF() <= 0.0 || widgetDpi == targetDpi || targetDpi <= 0) return font;
+    QFont scaled = font;
+    scaled.setPointSizeF(font.pointSizeF() * widgetDpi / static_cast<double>(targetDpi));
+    return scaled;
+}
+
 double effectivePixelSize(const QFont &font, const QPaintDevice *device)
 {
     if (!device) {
