@@ -1419,14 +1419,15 @@ void tst_LevelMeter::cacheTextsAtTheWidgetDpi()
 
 void tst_LevelMeter::cacheTextsAfterADpiChange_data()
 {
-    FontDpi::addScreensAroundThePrimary();
+    FontDpi::addMovesAroundThePrimary();
 }
 
 void tst_LevelMeter::cacheTextsAfterADpiChange()
 {
     QFETCH(double, dpr);
     QFETCH(int, dpi);
-    FontDpi::checkCacheTextsAfterADpiChange<LevelMeter>(cacheTextCases(), dpr, dpi, drawAgain);
+    QFETCH(bool, fontFollows);
+    FontDpi::checkCacheTextsAfterADpiChange<LevelMeter>(cacheTextCases(), dpr, dpi, fontFollows, drawAgain);
 }
 
 QTEST_MAIN(tst_LevelMeter)

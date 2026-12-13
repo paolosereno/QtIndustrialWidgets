@@ -13,6 +13,7 @@
 #include <QtCore/QEvent>
 #include <QtCore/QString>
 #include <QtGui/QFont>
+#include <QtGui/QFontMetricsF>
 #include <QtGui/QPixmap>
 #include <QtTest/QtTest>
 #include <QtWidgets/QApplication>
@@ -267,35 +268,105 @@ void checkCacheTextsAtTheWidgetDpi(const std::vector<Case<W>> &cases, double dpr
     }
 }
 
+// #282: the screens of addScreensAroundThePrimary(), each reached by a move in the two ways Qt has (column "fontFollows"):
+// - the widget font follows the new DPI: Qt before 6.6 brings it there on QEvent::ScreenChangeInternal, Qt 6.6 and
+//   later on QEvent::DevicePixelRatioChange, which it sends only when the device pixel ratio changes;
+// - the widget font keeps the old DPI: Qt 6.6 and later when only the logical DPI changes (qtbase v6.6.3,
+//   QWidget::event() updates the font on DevicePixelRatioChange only, and QWindowPrivate::updateDevicePixelRatio()
+//   sends that event only for a new device pixel ratio)
+inline void addMovesAroundThePrimary()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    QTest::addColumn<bool>("fontFollows");
+    const int primary = pixmapDpi();
+    struct Screen {
+        double dpr;
+        int numerator;
+        int denominator;
+    };
+    const Screen screens[] = {{1.0, 5, 4}, {1.0, 3, 2}, {1.5, 3, 2}, {1.0, 3, 4}, {1.5, 3, 4}};
+    for (const bool fontFollows : {true, false}) {
+        for (const Screen &screen : screens) {
+            const int dpi = primary * screen.numerator / screen.denominator;
+            QTest::addRow("DPR %s, DPI %d, primary %d DPI, font %s", qPrintable(QString::number(screen.dpr)), dpi,
+                          primary, fontFollows ? "follows" : "kept")
+                << screen.dpr << dpi << fontFollows;
+        }
+    }
+}
+
+// Whether the font of \a w is at the logical DPI of \a w (QFontMetricsF without a device measures at the DPI of the
+// font)
+inline bool fontAtWidgetDpi(const QWidget &w)
+{
+    return QFontMetricsF(w.font()).height() == QFontMetricsF(w.font(), &w).height();
+}
+
+// The events of a move of \a w to its new screen (fakeDpi already set), as Qt sends them: see addMovesAroundThePrimary()
+inline void sendMoveEvents(QWidget &w, bool fontFollows)
+{
+    QEvent screenChange(QEvent::ScreenChangeInternal);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    QCoreApplication::sendEvent(&w, &screenChange);
+    if (fontFollows) {
+        QEvent dprChange(QEvent::DevicePixelRatioChange);
+        QCoreApplication::sendEvent(&w, &dprChange);
+    }
+#else
+    // Before Qt 6.6 ScreenChangeInternal brings the font to the new DPI: the font kept is a move without it
+    if (fontFollows) QCoreApplication::sendEvent(&w, &screenChange);
+#endif
+}
+
 // #282: after a move from a screen of the DPI of the primary to one of \a dpi (the same \a dpr: only the logical DPI
-// changes), the widget draws its cache again at the new DPI: it draws and sizes itself as a widget on that screen from
-// the start, given the same font. On a change of screen Qt sends the widget QEvent::ScreenChangeInternal, which brings
-// its font to the new DPI (a FontChange); the move sends it too. The new widget draws once more through \a drawAgain
-// first (option (a) of #64: the glyphs at that size are drawn once before the comparison); the moved widget does not,
-// so its cache is the one drawn after the move
+// changes), with the widget font brought to the new DPI or not (\a fontFollows, see addMovesAroundThePrimary()), the
+// widget measures and draws at the new DPI: it draws and sizes itself as a widget on that screen from the start, given
+// the same font, and tells its layout of the new minimum once. The new widget draws once more through \a drawAgain first
+// (option (a) of #64: the glyphs at that size are drawn once before the comparison); the moved widget does not, so its
+// cache is the one drawn after the move
 template <class W>
-void checkCacheTextsAfterADpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi,
+void checkCacheTextsAfterADpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi, bool fontFollows,
                                     const std::function<void(W &)> &drawAgain)
 {
     const int primary = pixmapDpi();
     QVERIFY2(dpi != primary, qPrintable(QStringLiteral("the widget DPI %1 is that of the primary").arg(dpi)));
     const QFont font = cacheTestFont(dpi, dpi);
     for (const Case<W> &c : cases) {
+        const QString what = QStringLiteral("%1, moved from %2 to %3 DPI, font %4")
+                                 .arg(QLatin1String(c.name)).arg(primary).arg(dpi)
+                                 .arg(QLatin1String(fontFollows ? "follows" : "kept"));
         std::vector<std::unique_ptr<QWidget>> windows;
         auto *fresh = makeWidget(windows, c, dpr, dpi, &font);
         auto *moved = makeWidget(windows, c, dpr, primary, &font);
         resizeToCase(c, {fresh, moved});
         QVERIFY(QTest::qWaitForWindowExposed(fresh->window()) && QTest::qWaitForWindowExposed(moved->window()));
-        (void)moved->minimumSizeHint();
+        const QSize before = moved->minimumSizeHint();
         (void)FontTest::render(*moved); // the cache at the DPI of the primary
+        QCoreApplication::sendPostedEvents(moved->window(), QEvent::LayoutRequest);
         drawAgain(*fresh);
+
+        ScreenChange::LayoutRequests requests;
+        moved->window()->installEventFilter(&requests);
         moved->fakeDpi = dpi;
-        QEvent screenChange(QEvent::ScreenChangeInternal);
-        QCoreApplication::sendEvent(moved, &screenChange);
         QCOMPARE(moved->logicalDpiY(), dpi);
+        sendMoveEvents(*moved, fontFollows);
+        QVERIFY2(fontAtWidgetDpi(*moved) == fontFollows,
+                 qPrintable(what + QStringLiteral(": the move did not give the font of the scenario")));
         moved->repaint();
-        compareWidgets(*fresh, *moved, QStringLiteral("%1, moved from %2 to %3 DPI").arg(QLatin1String(c.name)).arg(primary).arg(dpi));
+        QCoreApplication::sendPostedEvents(moved->window(), QEvent::LayoutRequest);
+        if (fresh->minimumSizeHint() != before) {
+            QVERIFY2(requests.count > 0, qPrintable(what + QStringLiteral(": the minimum changed and the layout got no request")));
+        }
+        compareWidgets(*fresh, *moved, what);
         if (QTest::currentTestFailed()) return;
+        // Once: the next repaints on this screen do not disturb the layout
+        requests.count = 0;
+        moved->repaint();
+        moved->repaint();
+        QCoreApplication::sendPostedEvents(moved->window(), QEvent::LayoutRequest);
+        QVERIFY2(requests.count == 0, qPrintable(what + QStringLiteral(": %1 layout requests after the move").arg(requests.count)));
+        moved->window()->removeEventFilter(&requests);
     }
 }
 

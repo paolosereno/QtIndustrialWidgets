@@ -349,6 +349,10 @@ private Q_SLOTS:
     void fontChangeRefreshesCache();
     void cacheTextsAtTheWidgetDpi_data();
     void cacheTextsAtTheWidgetDpi();
+    void cacheTextsAfterADpiChange_data();
+    void cacheTextsAfterADpiChange();
+    void sizeHintsFollowADpiChange_data();
+    void sizeHintsFollowADpiChange();
     void defaultValues();
     void twoPositionToggle();
     void threePositionSwitch();
@@ -1634,6 +1638,54 @@ void tst_IndustrialSwitch::cacheTextsAtTheWidgetDpi()
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     FontDpi::checkCacheTextsAtTheWidgetDpi<IndustrialSwitch>(cacheTextCases(), dpr, dpi, drawAgain);
+}
+
+// #282: also the size hints: they were kept under a key without the DPI, so a move left the minimum of the old DPI
+void tst_IndustrialSwitch::cacheTextsAfterADpiChange_data()
+{
+    FontDpi::addMovesAroundThePrimary();
+}
+
+void tst_IndustrialSwitch::cacheTextsAfterADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(bool, fontFollows);
+    FontDpi::checkCacheTextsAfterADpiChange<IndustrialSwitch>(cacheTextCases(), dpr, dpi, fontFollows, drawAgain);
+}
+
+void tst_IndustrialSwitch::sizeHintsFollowADpiChange_data()
+{
+    FontDpi::addMovesAroundThePrimary();
+}
+
+// #282: after a move to a screen of another logical DPI, the size hints are those of a switch created there (they were
+// kept under a key that has the font but not its DPI). Every case of cacheTextCases(), before any repaint
+void tst_IndustrialSwitch::sizeHintsFollowADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    QFETCH(bool, fontFollows);
+    const QFont font = FontDpi::cacheTestFont(dpi, dpi);
+    for (const FontDpi::Case<IndustrialSwitch> &c : cacheTextCases()) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        auto *fresh = FontDpi::makeWidget(windows, c, dpr, dpi, &font);
+        auto *moved = FontDpi::makeWidget(windows, c, dpr, FontDpi::pixmapDpi(), &font);
+        const QSize before = moved->minimumSizeHint();
+        (void)moved->sizeHint();
+        moved->fakeDpi = dpi;
+        FontDpi::sendMoveEvents(*moved, fontFollows);
+        const QString what = QStringLiteral("%1, %2 to %3 DPI").arg(QLatin1String(c.name)).arg(FontDpi::pixmapDpi()).arg(dpi);
+        QVERIFY2(fresh->minimumSizeHint() != before, qPrintable(what + QStringLiteral(": the same minimum at both DPIs")));
+        QVERIFY2(moved->minimumSizeHint() == fresh->minimumSizeHint(),
+                 qPrintable(what + QStringLiteral(": minimumSizeHint() %1 x %2, expected %3 x %4")
+                                       .arg(moved->minimumSizeHint().width()).arg(moved->minimumSizeHint().height())
+                                       .arg(fresh->minimumSizeHint().width()).arg(fresh->minimumSizeHint().height())));
+        QVERIFY2(moved->sizeHint() == fresh->sizeHint(),
+                 qPrintable(what + QStringLiteral(": sizeHint() %1 x %2, expected %3 x %4")
+                                       .arg(moved->sizeHint().width()).arg(moved->sizeHint().height())
+                                       .arg(fresh->sizeHint().width()).arg(fresh->sizeHint().height())));
+    }
 }
 
 QTEST_MAIN(tst_IndustrialSwitch)
