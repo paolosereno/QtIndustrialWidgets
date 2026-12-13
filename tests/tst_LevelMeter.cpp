@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/LevelMeter.h>
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "HatchTestUtils.h"
 #include "LabelInkTestUtils.h"
@@ -434,6 +435,10 @@ private Q_SLOTS:
     void valueStatePerChannel();
     void minusInfinityOnTheDbScaleIsUnderrange();
     void initialValueFollowsTheRange();
+    void cacheTextsAtTheWidgetDpi_data();
+    void cacheTextsAtTheWidgetDpi();
+    void cacheTextsAfterADpiChange_data();
+    void cacheTextsAfterADpiChange();
 };
 
 void tst_LevelMeter::defaultValues()
@@ -1358,6 +1363,70 @@ void tst_LevelMeter::initialValueFollowsTheRange()
     QCOMPARE(m.valueState(0), ValueState::Valid);
     QCOMPARE(m.value(0), 20.0);
     QCOMPARE(states.count(), 1);
+}
+
+// #282: the title, the channel labels, the scale labels and the unit, drawn into the background cache, vertical and
+// horizontal, at the minimum, wide and low, and larger
+static std::vector<FontDpi::Case<LevelMeter>> cacheTextCases()
+{
+    const auto vertical = [](LevelMeter &m) {
+        m.setChannelCount(2);
+        m.setTitle(QStringLiteral("LEVEL"));
+        m.setChannelLabels({QStringLiteral("L"), QStringLiteral("R")});
+        m.setRange(-60.0, 6.0);
+        m.setUnit(QStringLiteral("dB"));
+    };
+    const auto horizontal = [vertical](LevelMeter &m) {
+        vertical(m);
+        m.setOrientation(Qt::Horizontal);
+    };
+    return {
+        {"vertical, minimum", QSize(0, 0), vertical},
+        {"vertical, 170 x 320", QSize(170, 320), vertical},
+        {"vertical, wide and low", QSize(400, 0), vertical},
+        {"horizontal, minimum", QSize(0, 0), horizontal},
+        {"horizontal, wide and low", QSize(520, 0), horizontal},
+        {"horizontal, 360 x 160", QSize(360, 160), horizontal},
+    };
+}
+
+// Drops the background cache (a colour changed and restored), so that the next drawing draws it again
+static void dropTheCache(LevelMeter &m)
+{
+    const QColor text = m.textColor();
+    m.setTextColor(text.lighter(150));
+    m.setTextColor(text);
+}
+
+static void drawAgain(LevelMeter &m)
+{
+    dropTheCache(m);
+    (void)FontTest::render(m); // discarded
+    dropTheCache(m);
+}
+
+void tst_LevelMeter::cacheTextsAtTheWidgetDpi_data()
+{
+    FontDpi::addScreensAroundThePrimary();
+}
+
+void tst_LevelMeter::cacheTextsAtTheWidgetDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkCacheTextsAtTheWidgetDpi<LevelMeter>(cacheTextCases(), dpr, dpi, drawAgain);
+}
+
+void tst_LevelMeter::cacheTextsAfterADpiChange_data()
+{
+    FontDpi::addScreensAroundThePrimary();
+}
+
+void tst_LevelMeter::cacheTextsAfterADpiChange()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkCacheTextsAfterADpiChange<LevelMeter>(cacheTextCases(), dpr, dpi, drawAgain);
 }
 
 QTEST_MAIN(tst_LevelMeter)

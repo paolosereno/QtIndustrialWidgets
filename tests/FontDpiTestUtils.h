@@ -9,14 +9,19 @@
 #include "FontTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 
+#include <QtCore/QCoreApplication>
+#include <QtCore/QEvent>
 #include <QtCore/QString>
 #include <QtGui/QFont>
+#include <QtGui/QPixmap>
 #include <QtTest/QtTest>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -175,6 +180,121 @@ void checkWidgetFontAcrossDpiChangeAfterADiscardedDrawing(const std::vector<Case
         drawAgain(*moved);
         drawAgain(*fresh);
         compareWidgets(*fresh, *moved, QStringLiteral("%1, font set before the DPI change").arg(QLatin1String(c.name)));
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
+// #282: the logical DPI of every pixmap, that of the primary screen (a widget that draws into a cache pixmap draws there)
+inline int pixmapDpi()
+{
+    return QPixmap(1, 1).logicalDpiY();
+}
+
+// #282: screens of a logical DPI above the primary's (5/4 and 3/2 of it, also with a fractional device pixel ratio)
+// and below it (3/4 of it), as fractions of the DPI of the pixmaps, so the same on every platform
+inline void addScreensAroundThePrimary()
+{
+    QTest::addColumn<double>("dpr");
+    QTest::addColumn<int>("dpi");
+    const int primary = pixmapDpi();
+    struct Screen {
+        double dpr;
+        int numerator;
+        int denominator;
+    };
+    const Screen screens[] = {{1.0, 5, 4}, {1.0, 3, 2}, {1.5, 3, 2}, {1.0, 3, 4}, {1.5, 3, 4}};
+    for (const Screen &screen : screens) {
+        const int dpi = primary * screen.numerator / screen.denominator;
+        QTest::addRow("DPR %s, DPI %d, primary %d DPI", qPrintable(QString::number(screen.dpr)), dpi, primary)
+            << screen.dpr << dpi;
+    }
+}
+
+// #282: the application font at the point size that has, at \a dpi, the pixel size of the application font at the
+// larger of \a screenDpi and the DPI of the pixmaps (so that no font of the #282 tests is below the application font)
+inline QFont cacheTestFont(int dpi, int screenDpi)
+{
+    const QFont application = QApplication::font();
+    QFont font = application;
+    font.setPointSizeF(application.pointSizeF() * std::max(screenDpi, pixmapDpi()) / static_cast<double>(dpi));
+    return font;
+}
+
+// #282: \a widgets resized to \a c.size, where a side of 0 is that side of the minimum of the first (from
+// minimumSizeHint() up, wide and low included)
+template <class W>
+void resizeToCase(const Case<W> &c, std::initializer_list<QWidget *> widgets)
+{
+    if (c.size.width() > 0 && c.size.height() > 0) return;
+    const QSize minimum = (*widgets.begin())->minimumSizeHint();
+    const QSize size(c.size.width() > 0 ? c.size.width() : minimum.width(),
+                     c.size.height() > 0 ? c.size.height() : minimum.height());
+    for (QWidget *w : widgets) {
+        w->resize(size);
+        w->window()->resize(size);
+    }
+}
+
+// #282: a widget that draws its texts into a cache pixmap draws them at its own logical DPI, not at that of the pixmap
+// (the primary screen). Widget against widget: on a screen of \a dpr and \a dpi, given cacheTestFont(), it draws and
+// sizes itself as on a screen of the same \a dpr and of the DPI of the primary, given cacheTestFont() there: the same
+// pixel size. Before the comparison each widget draws once more through \a drawAgain, which discards that drawing
+// (option (a) of #64). A side of 0 in a case is that side of the minimum
+template <class W>
+void checkCacheTextsAtTheWidgetDpi(const std::vector<Case<W>> &cases, double dpr, int dpi,
+                                   const std::function<void(W &)> &drawAgain)
+{
+    const int primary = pixmapDpi();
+    QVERIFY2(dpi != primary, qPrintable(QStringLiteral("the widget DPI %1 is that of the primary").arg(dpi)));
+    QVERIFY2(QApplication::font().pointSizeF() > 0.0, "the application font of the test is set in points");
+    const QFont onScreen = cacheTestFont(dpi, dpi);
+    const QFont onPrimary = cacheTestFont(primary, dpi);
+    for (const Case<W> &c : cases) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        auto *widget = makeWidget(windows, c, dpr, dpi, &onScreen);
+        auto *reference = makeWidget(windows, c, dpr, primary, &onPrimary);
+        QCOMPARE(widget->logicalDpiY(), dpi);
+        QCOMPARE(reference->logicalDpiY(), primary);
+        resizeToCase(c, {reference, widget});
+        QVERIFY(QTest::qWaitForWindowExposed(widget->window()) && QTest::qWaitForWindowExposed(reference->window()));
+        drawAgain(*widget);
+        drawAgain(*reference);
+        compareWidgets(*reference, *widget,
+                       QStringLiteral("%1, %2 pt at %3 DPI against %4 pt at %5 DPI")
+                           .arg(QLatin1String(c.name)).arg(onScreen.pointSizeF()).arg(dpi)
+                           .arg(onPrimary.pointSizeF()).arg(primary));
+        if (QTest::currentTestFailed()) return;
+    }
+}
+
+// #282: after a move from a screen of the DPI of the primary to one of \a dpi (the same \a dpr: only the logical DPI
+// changes), the widget draws its cache again at the new DPI: it draws and sizes itself as a widget on that screen from
+// the start, given the same font. On a change of screen Qt sends the widget QEvent::ScreenChangeInternal, which brings
+// its font to the new DPI (a FontChange); the move sends it too. The new widget draws once more through \a drawAgain
+// first (option (a) of #64: the glyphs at that size are drawn once before the comparison); the moved widget does not,
+// so its cache is the one drawn after the move
+template <class W>
+void checkCacheTextsAfterADpiChange(const std::vector<Case<W>> &cases, double dpr, int dpi,
+                                    const std::function<void(W &)> &drawAgain)
+{
+    const int primary = pixmapDpi();
+    QVERIFY2(dpi != primary, qPrintable(QStringLiteral("the widget DPI %1 is that of the primary").arg(dpi)));
+    const QFont font = cacheTestFont(dpi, dpi);
+    for (const Case<W> &c : cases) {
+        std::vector<std::unique_ptr<QWidget>> windows;
+        auto *fresh = makeWidget(windows, c, dpr, dpi, &font);
+        auto *moved = makeWidget(windows, c, dpr, primary, &font);
+        resizeToCase(c, {fresh, moved});
+        QVERIFY(QTest::qWaitForWindowExposed(fresh->window()) && QTest::qWaitForWindowExposed(moved->window()));
+        (void)moved->minimumSizeHint();
+        (void)FontTest::render(*moved); // the cache at the DPI of the primary
+        drawAgain(*fresh);
+        moved->fakeDpi = dpi;
+        QEvent screenChange(QEvent::ScreenChangeInternal);
+        QCoreApplication::sendEvent(moved, &screenChange);
+        QCOMPARE(moved->logicalDpiY(), dpi);
+        moved->repaint();
+        compareWidgets(*fresh, *moved, QStringLiteral("%1, moved from %2 to %3 DPI").arg(QLatin1String(c.name)).arg(primary).arg(dpi));
         if (QTest::currentTestFailed()) return;
     }
 }
