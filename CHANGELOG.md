@@ -123,8 +123,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   instead. `sizeHint()` and the size policy do not change. See [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Fixed
-- **`LevelMeter`, `IndustrialSwitch`: the texts follow the logical DPI of the widget** (#282): drawn into a cached
-  pixmap, they took the size of the primary screen's DPI on a screen of another DPI. See
+- **`LevelMeter`, `IndustrialSwitch`: the texts and the size hints follow the logical DPI of the widget** (#282): the
+  texts of the cached background took the size of the primary screen's DPI, and after a move to a screen of another
+  DPI the switch kept the size hints of the old one (with Qt 6.6 and later, both widgets kept the old DPI). See
   [LevelMeter](docs/widgets.md#levelmeter) and [IndustrialSwitch](docs/widgets.md#industrialswitch).
 - **`LedIndicator`: the label is no longer clipped** (#221, #223): a layout could squeeze a labelled LED to its 16 × 16
   minimum, and at its `sizeHint()` width a LED taller than 34 px drew a lamp of up to 36 px over the room of the label
