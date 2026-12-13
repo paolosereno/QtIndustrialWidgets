@@ -53,6 +53,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Added
+- **Example `WaveformGenerator`**: sine, triangle or square wave in a `StripChart`, selected with an
+  `IndustrialSwitch` and an `IndustrialKnob`, with `SevenSegmentDisplay` readouts and a `LedIndicator`. See
+  [examples/WaveformGenerator](examples/WaveformGenerator/README.md) and [StripChart](docs/widgets.md#stripchart).
 - **Example `CsvChartViewer`**: a multi-channel CSV in an `AnalysisChart` with the two measurement cursors and
   a table of their readouts, with a sample CSV built in. See [examples/CsvChartViewer](examples/CsvChartViewer) and
   [AnalysisChart](docs/analysis_chart.md).

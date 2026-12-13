@@ -159,6 +159,9 @@ The interactive gallery is built by default (`BUILD_EXAMPLES`): `./build/bin/QtI
 The CSV chart viewer ([examples/CsvChartViewer](examples/CsvChartViewer)), built with it, plots a multi-channel
 CSV in an `AnalysisChart` with the two measurement cursors: `./build/bin/CsvChartViewer` opens the sample CSV built into
 it, `--csv <file>` another one.
+The waveform generator ([examples/WaveformGenerator](examples/WaveformGenerator)), built with them too, drives a
+`StripChart` from an `IndustrialSwitch` (sine, triangle, square) and an `IndustrialKnob` (frequency), with
+`SevenSegmentDisplay` readouts and a `LedIndicator`: `./build/bin/WaveformGenerator`.
 
 ## Qt Designer
 
