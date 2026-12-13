@@ -587,6 +587,9 @@ Toggle or rocker switch (`qiw::IndustrialSwitch`).
   both gallery themes (`tests/tst_ReadoutContrast.cpp`). Where a label, the LED or the open guard comes into that
   band (the centre label of a vertical 3-position switch reaches 1 px from the edge), the ring leaves a gap 1 px
   around it, so it never covers them. The ring changes neither the layout nor the size hints.
+- **Texts and screens** (#282): the title and the position labels are drawn into a cached background at the logical
+  DPI of the widget, at which the layout measures them, also on a screen whose logical DPI differs from that of the
+  primary screen.
 - **Accessibility** (#183), with the general notes in [Controls](#controls):
 
   | | 2 positions | 3 positions |
@@ -621,6 +624,9 @@ Multi-channel level meter (`qiw::LevelMeter`).
 - **Peak hold**: optional (`peakHoldEnabled`), held for `peakHoldTimeMs`, then falling at `peakDecayRate` units per
   second.
 - **Orientation and scale**: vertical or horizontal, optional scale (`scaleVisible`) with a `unit` such as dB.
+- **Texts and screens** (#282): the title, the channel labels, the scale labels and the unit are drawn into a cached
+  background at the logical DPI of the widget, at which the layout and `minimumSizeHint()` measure them, also on a
+  screen whose logical DPI differs from that of the primary screen.
 - **Value state, per channel** (#151): `valueState(int)` reports `Valid`, `Underrange`, `Overrange` or `Invalid`, with
   `valueStateChanged(int, ValueState)`; `rawValue(int)` keeps the unclamped input, and a range change classifies it
   again. Before the first `setValue()` of a channel its initial value follows the range. A channel that does not
