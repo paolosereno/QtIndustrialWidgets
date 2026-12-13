@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/IndustrialSwitch.h>
 
+#include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "internal/IndustrialSwitchLayout.h"
 #include "internal/IndustrialSwitchTestAccess.h"
@@ -346,6 +347,8 @@ class tst_IndustrialSwitch : public QObject
 
 private Q_SLOTS:
     void fontChangeRefreshesCache();
+    void cacheTextsAtTheWidgetDpi_data();
+    void cacheTextsAtTheWidgetDpi();
     void defaultValues();
     void twoPositionToggle();
     void threePositionSwitch();
@@ -1571,6 +1574,66 @@ void tst_IndustrialSwitch::disableStopsTheDrag()
     send(QEvent::MouseButtonPress, top);
     send(QEvent::MouseMove, bottom);
     QCOMPARE(sw->position(), 0);
+}
+
+// #282: the title and the position labels, drawn into the background cache: lever and rocker, two and three
+// positions, vertical and horizontal, guarded, at the minimum, wide and low, and larger
+static std::vector<FontDpi::Case<IndustrialSwitch>> cacheTextCases()
+{
+    const auto lever = [](IndustrialSwitch &s) {
+        s.setSwitchType(IndustrialSwitch::SwitchType::ToggleLever);
+        s.setLabel(QStringLiteral("PUMP"));
+    };
+    const auto threeWay = [](IndustrialSwitch &s) {
+        s.setSwitchType(IndustrialSwitch::SwitchType::ToggleLever);
+        s.setPositionCount(3);
+        s.setLabel(QStringLiteral("MODE"));
+        s.setLabelOff(QStringLiteral("MAN"));
+        s.setLabelCenter(QStringLiteral("OFF"));
+        s.setLabelOn(QStringLiteral("AUTO"));
+    };
+    const auto rocker = [](IndustrialSwitch &s) {
+        s.setSwitchType(IndustrialSwitch::SwitchType::Rocker);
+        s.setOrientation(Qt::Horizontal);
+        s.setHasSafetyGuard(true);
+        s.setLabel(QStringLiteral("MAIN"));
+    };
+    return {
+        {"lever, minimum", QSize(0, 0), lever},
+        {"lever, 180 x 220", QSize(180, 220), lever},
+        {"lever, wide and low", QSize(360, 0), lever},
+        {"three positions, minimum", QSize(0, 0), threeWay},
+        {"three positions, 240 x 260", QSize(240, 260), threeWay},
+        {"rocker, horizontal, guarded, minimum", QSize(0, 0), rocker},
+        {"rocker, horizontal, guarded, wide and low", QSize(420, 0), rocker},
+    };
+}
+
+// Drops the background cache (a colour changed and restored), so that the next drawing draws it again
+static void dropTheCache(IndustrialSwitch &s)
+{
+    const QColor text = s.textColor();
+    s.setTextColor(text.lighter(150));
+    s.setTextColor(text);
+}
+
+static void drawAgain(IndustrialSwitch &s)
+{
+    dropTheCache(s);
+    (void)FontTest::render(s); // discarded
+    dropTheCache(s);
+}
+
+void tst_IndustrialSwitch::cacheTextsAtTheWidgetDpi_data()
+{
+    FontDpi::addScreensAroundThePrimary();
+}
+
+void tst_IndustrialSwitch::cacheTextsAtTheWidgetDpi()
+{
+    QFETCH(double, dpr);
+    QFETCH(int, dpi);
+    FontDpi::checkCacheTextsAtTheWidgetDpi<IndustrialSwitch>(cacheTextCases(), dpr, dpi, drawAgain);
 }
 
 QTEST_MAIN(tst_IndustrialSwitch)
