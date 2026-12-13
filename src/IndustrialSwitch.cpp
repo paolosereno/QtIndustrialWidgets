@@ -5,6 +5,7 @@
 #include <QtIndustrialWidgets/IndustrialSwitch.h>
 #include "internal/IndustrialSwitch_p.h"
 
+#include "internal/FontScale.h"
 #include "internal/IndustrialSwitchAccessible.h"
 #include "internal/IndustrialSwitchLayout.h"
 #include "internal/ValueStateDrawing.h"
@@ -533,13 +534,14 @@ void IndustrialSwitch::renderStaticBackground()
     drawScrew(painter, QPointF(plateRect.left() + screwMargin, plateRect.bottom() - screwMargin), screwRadius);
     drawScrew(painter, QPointF(plateRect.right() - screwMargin, plateRect.bottom() - screwMargin), screwRadius);
 
-    // Title Label
+    // Title Label. #282: the texts are drawn at the logical DPI of the widget, at which the layout measures them, not
+    // at that of the pixmap (the primary screen): their fonts go through fontForTarget()
     painter.setFont(font());
     painter.setPen(d_ptr->m_textColor);
 
     const internal::SwitchLayout layout = layoutOf(*this, d_ptr.get());
     if (!d_ptr->m_label.isEmpty()) {
-        painter.setFont(internal::switchTitleFont(font()));
+        painter.setFont(internal::fontForTarget(internal::switchTitleFont(font()), this, &d_ptr->m_cachedBackground));
         painter.drawText(layout.titleRect, Qt::AlignCenter | Qt::TextDontClip, d_ptr->m_label);
     }
 
@@ -547,7 +549,7 @@ void IndustrialSwitch::renderStaticBackground()
     // them, in rectangles wide enough for the text (#44). TextDontClip: the glyphs can exceed the
     // font advance by a pixel (as in #31 / #35); the rectangle only positions the label.
     const QRectF switchRect = layout.switchRect;
-    painter.setFont(internal::switchLabelFont(font()));
+    painter.setFont(internal::fontForTarget(internal::switchLabelFont(font()), this, &d_ptr->m_cachedBackground));
     painter.setPen(d_ptr->m_textColor.lighter(110));
     painter.drawText(layout.onRect, layout.onAlign | Qt::TextDontClip, d_ptr->m_labelOn);
     painter.setPen(d_ptr->m_textColor.darker(110));

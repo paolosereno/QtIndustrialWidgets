@@ -4,6 +4,7 @@
 
 #include <QtIndustrialWidgets/LevelMeter.h>
 
+#include "internal/FontScale.h"
 #include "internal/LevelMeterLayout.h"
 #include "internal/NumberFormat.h"
 #include "internal/ValueClassification.h"
@@ -631,6 +632,8 @@ void LevelMeter::renderStaticBackground()
 
     QPainter painter(&d_ptr->m_cachedBackground);
     painter.setRenderHint(QPainter::Antialiasing);
+    // #282: the texts are drawn at the logical DPI of the widget, at which it measures them, not at that of the
+    // pixmap (the primary screen): their fonts go through fontForTarget()
 
     QRectF chassisRect = rect().adjusted(3, 3, -3, -3);
 
@@ -660,7 +663,7 @@ void LevelMeter::renderStaticBackground()
         QFont titleFont = font();
         titleFont.setBold(true);
         titleFont.setPointSizeF(std::max(6.5, font().pointSizeF() * 0.8));
-        painter.setFont(titleFont);
+        painter.setFont(internal::fontForTarget(titleFont, this, &d_ptr->m_cachedBackground));
         painter.setPen(d_ptr->m_textColor.lighter(120));
         QRectF titleRect(contentRect.left(), contentRect.top(), contentRect.width(), 14.0);
         painter.drawText(titleRect, Qt::AlignCenter, d_ptr->m_title);
@@ -672,7 +675,7 @@ void LevelMeter::renderStaticBackground()
     QFont labelFont = font();
     labelFont.setBold(true);
     labelFont.setPointSizeF(std::max(6.5, font().pointSizeF() * 0.75));
-    painter.setFont(labelFont);
+    painter.setFont(internal::fontForTarget(labelFont, this, &d_ptr->m_cachedBackground));
     painter.setPen(d_ptr->m_textColor);
 
     for (int i = 0; i < barRects.size(); ++i) {
@@ -692,7 +695,7 @@ void LevelMeter::renderStaticBackground()
         const QRectF &refBar = barRects.last();
         QFont scaleFont = font();
         scaleFont.setPointSizeF(std::max(6.0, font().pointSizeF() * 0.7));
-        painter.setFont(scaleFont);
+        painter.setFont(internal::fontForTarget(scaleFont, this, &d_ptr->m_cachedBackground));
 
         // Tick values, texts and the widest label (#40: labels are as wide as their text, never clipped)
         const std::vector<double> ticks = internal::levelMeterTicks(d_ptr->m_minimum, d_ptr->m_maximum, d_ptr->m_unit);

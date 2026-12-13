@@ -34,6 +34,16 @@ double fontScale(const QFont &widgetFont, const QFont &applicationFont, const QP
  */
 double effectivePixelSize(const QFont &font, const QPaintDevice *device);
 
+/**
+ * \brief \a font, for a text drawn on \a target at the logical DPI of \a widget (#282).
+ *
+ * A cache pixmap has the logical DPI of the primary screen, not that of the widget (#177): a point size drawn there
+ * would have the pixel size of the primary screen, while the widget measures its layout at its own DPI. The point size
+ * is scaled by the ratio of the two DPIs, so that the text has on \a target the pixel size it has on \a widget. A font
+ * set in pixels, or two equal DPIs, give \a font as it is.
+ */
+QFont fontForTarget(const QFont &font, const QPaintDevice *widget, const QPaintDevice *target);
+
 /// A geometry-derived pixel size scaled by fontScale(): \a px itself when \a scale is 1.0, otherwise
 /// the nearest integer, at least 1.
 int scalePixelSize(int px, double scale);
