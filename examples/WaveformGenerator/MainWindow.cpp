@@ -131,6 +131,7 @@ void MainWindow::setupUi()
     m_statusLed->setBezelColor(QColor(0x47, 0x55, 0x69));
     m_statusLed->setGlowEffect(true);
     m_statusLed->setFixedHeight(40);
+    m_statusLed->setOn(false);
     statusRow->addWidget(m_statusLed);
     ctrlLayout->addLayout(statusRow);
 
