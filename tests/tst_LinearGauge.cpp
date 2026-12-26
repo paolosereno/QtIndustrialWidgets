@@ -76,6 +76,8 @@ private Q_SLOTS:
     void verticalEndLabelsCentredOnTicks();
     void verticalScaleRoom();
     void verticalLabelLayout();
+    void verticalLabelsKeepTheMinimumGap_data();
+    void verticalLabelsKeepTheMinimumGap();
     void verticalEndLabelStopsAtTheDisplay_data();
     void verticalEndLabelStopsAtTheDisplay();
     void nanHidesLiquidAndShowsHatch_data();
@@ -1124,6 +1126,16 @@ void tst_LinearGauge::verticalLabelLayout()
     QCOMPARE(thinned.step, 2);
     QCOMPARE(static_cast<int>(thinned.labels.size()), 6);
 
+    // #276: the step depends on the gap. Ticks 20 px apart leave 6 px between neighbouring 14 px labels: a minimum gap
+    // of 6 px keeps every label, one of 7 px only every other one
+    const internal::ScaleLabelLayout everyLabel = internal::layoutVerticalScaleLabels(labels, 200.0, 6.0, {5.0, 4.0});
+    QCOMPARE(everyLabel.step, 1);
+    const internal::ScaleLabelLayout everyOther = internal::layoutVerticalScaleLabels(labels, 200.0, 7.0, {5.0, 4.0});
+    QCOMPARE(everyOther.step, 2);
+    for (size_t i = 1; i < everyOther.labels.size(); ++i) {
+        QVERIFY(everyOther.labels[i].start - everyOther.labels[i - 1].end >= 7.0);
+    }
+
     // Non-finite values count as 0
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const internal::ScaleLabelLayout finite = internal::layoutVerticalScaleLabels({{nan, nan, nan}, {nan, nan, nan}}, nan, nan, {nan, nan});
@@ -1132,6 +1144,69 @@ void tst_LinearGauge::verticalLabelLayout()
         QVERIFY(std::isfinite(slot.end));
     }
     QVERIFY(internal::layoutVerticalScaleLabels({}, 100.0, 4.0, {}).labels.empty());
+}
+
+void tst_LinearGauge::verticalLabelsKeepTheMinimumGap_data()
+{
+    QTest::addColumn<bool>("thermometer");
+    QTest::addColumn<bool>("display");
+    QTest::addColumn<int>("width");
+
+    // From the minimum width (minimumSizeHint() 50x120) to a wide and low gauge
+    for (const int width : {50, 100, 400}) {
+        for (const bool thermometer : {false, true}) {
+            for (const bool display : {true, false}) {
+                QTest::addRow("%s%s, width %d", thermometer ? "thermometer" : "bar", display ? "" : ", no display", width)
+                    << thermometer << display << width;
+            }
+        }
+    }
+}
+
+// #276: the labels a vertical gauge draws keep the decided minimum gap between their line boxes (#37: the step is chosen
+// on the line boxes, as on a horizontal scale), at every height from minimumSizeHint() up. From the slots the gauge laid
+// out (LinearGaugeTestAccess): the extent of a slot is the height of the line box of the label font, so the minimum gap
+// is scaleLabelMinGap() of that extent, not of a font the test would choose with the helpers of the layout under test
+void tst_LinearGauge::verticalLabelsKeepTheMinimumGap()
+{
+    QFETCH(bool, thermometer);
+    QFETCH(bool, display);
+    QFETCH(int, width);
+
+    LinearGauge gauge;
+    gauge.setThermometerMode(thermometer);
+    gauge.setDigitalDisplayVisible(display);
+    gauge.setRange(0.0, 100.0);
+    gauge.setValue(50.0);
+    const int minimumHeight = gauge.minimumSizeHint().height();
+    QVERIFY(width >= gauge.minimumSizeHint().width());
+    QMap<int, int> heightsPerStep; // heights checked, per step
+    for (int height = minimumHeight; height <= 600; ++height) {
+        gauge.resize(width, height);
+        (void)gauge.grab();
+        const auto drawn = internal::LinearGaugeTestAccess::lastScaleLabels(gauge);
+        QVERIFY2(drawn.size() >= 2, qPrintable(QStringLiteral("height %1: %2 labels").arg(height).arg(drawn.size())));
+        const int step = drawn[1].slot.index - drawn[0].slot.index;
+        ++heightsPerStep[step];
+        if (step == gauge.majorTicks()) {
+            continue; // first and last only: drawn even when they do not keep the gap (#31)
+        }
+        for (size_t i = 1; i < drawn.size(); ++i) {
+            const internal::ScaleLabelSlot &below = drawn[i - 1].slot; // widget coordinates: y grows downwards
+            const internal::ScaleLabelSlot &above = drawn[i].slot;
+            const double minGap = internal::scaleLabelMinGap(above.end - above.start);
+            const double gap = below.start - above.end;
+            QVERIFY2(gap >= minGap - 1e-9, // 1e-9: the slots are moved to widget coordinates by a subtraction
+                     qPrintable(QStringLiteral("%1x%2, step %3: labels %4 and %5 %6 px apart, minimum gap %7 px")
+                                    .arg(width).arg(height).arg(step).arg(drawn[i - 1].slot.index).arg(above.index)
+                                    .arg(gap, 0, 'f', 2).arg(minGap, 0, 'f', 2)));
+        }
+    }
+    QStringList steps;
+    for (auto it = heightsPerStep.cbegin(); it != heightsPerStep.cend(); ++it) {
+        steps << QStringLiteral("step %1: %2").arg(it.key()).arg(it.value());
+    }
+    qInfo("heights %d-600: %s", minimumHeight, qPrintable(steps.join(QStringLiteral(", "))));
 }
 
 void tst_LinearGauge::verticalEndLabelStopsAtTheDisplay_data()
