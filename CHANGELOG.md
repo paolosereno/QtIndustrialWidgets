@@ -155,6 +155,9 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **vcpkg port**: `portfile.cmake` carries the SHA512 of the `v2.8.1` tag archive (the hash exists only after the tag).
 
 ### Tests
+- **`LinearGauge`: the vertical scale labels keep the minimum gap** (#276): `verticalLabelsKeepTheMinimumGap` checks the
+  line boxes of the drawn labels from `minimumSizeHint()` up; half the gap was caught by no test. See
+  [LinearGauge](docs/widgets.md#lineargauge).
 - **Fonts for the Windows job; skips checked in every CI job** (#274): the Windows job puts in `QT_QPA_FONTDIR` the 22
   DejaVu files that the Linux job has (DejaVu 2.37, fixed URL, SHA-256 checked, cached), so the pixel checks that
   skipped there without fonts now run, those of the `Compass` included. `tools/ci_skips.py` checks the `ctest -V` log
