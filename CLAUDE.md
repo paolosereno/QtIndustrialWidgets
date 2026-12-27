@@ -16,8 +16,9 @@ speed of delivery.
 ```bash
 # Configure (Release, tests on; enable what you need)
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DBUILD_TESTS=ON -DBUILD_EXAMPLES=ON -DBUILD_DOCS=OFF \
-      -DBUILD_DESIGNER_PLUGIN=OFF -DBUILD_BENCHMARKS=OFF
+      -DQTINDUSTRIALWIDGETS_BUILD_TESTS=ON -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=ON \
+      -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=OFF \
+      -DQTINDUSTRIALWIDGETS_BUILD_BENCHMARKS=OFF
 
 cmake --build build
 
@@ -28,7 +29,7 @@ QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 QT_QPA_PLATFORM=offscreen ./build/bin/tst_StripChart -v2
 
 # Benchmarks (only when the task is about performance)
-cmake -B build -DBUILD_BENCHMARKS=ON && cmake --build build
+cmake -B build -DQTINDUSTRIALWIDGETS_BUILD_BENCHMARKS=ON && cmake --build build
 QT_QPA_PLATFORM=offscreen ./build/bin/bench_StripChart
 
 # Documentation images (docs/images/, DPR 2, dark theme; see docs/gallery_images.md)

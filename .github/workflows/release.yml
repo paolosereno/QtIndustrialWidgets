@@ -77,10 +77,10 @@ jobs:
         run: |
           cmake -B build `
             -DCMAKE_BUILD_TYPE=Release `
-            -DBUILD_DOCS=OFF `
-            -DBUILD_TESTS=OFF `
-            -DBUILD_EXAMPLES=OFF `
-            -DBUILD_DESIGNER_PLUGIN=OFF
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF `
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=OFF `
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=OFF `
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=OFF
 
       - name: Build Library
         run: cmake --build build --config Release

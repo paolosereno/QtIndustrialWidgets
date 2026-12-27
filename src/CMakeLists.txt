@@ -2,335 +2,355 @@
 #
 # SPDX-License-Identifier: MIT
 
-add_library(NumberFormat OBJECT
+# The internal OBJECT libraries carry the qiw_ prefix, so that their names do not clash with the targets of a project
+# that adds this one with add_subdirectory() or FetchContent (#248). Their objects go into the shared library, so they
+# are position independent explicitly: LinearGaugeScale and RadialGaugeLayout link no Qt, which would give -fPIC.
+
+add_library(qiw_NumberFormat OBJECT
     internal/NumberFormat.cpp
     internal/NumberFormat.h
 )
 
-target_include_directories(NumberFormat
+target_include_directories(qiw_NumberFormat
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(NumberFormat
+target_link_libraries(qiw_NumberFormat
     PUBLIC
         Qt6::Core
 )
 
-set_target_properties(NumberFormat PROPERTIES
+set_target_properties(qiw_NumberFormat PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(M4Decimator OBJECT
+add_library(qiw_M4Decimator OBJECT
     internal/M4Decimator.cpp
     internal/M4Decimator.h
     internal/StripChartGeometry.cpp
     internal/StripChartGeometry.h
 )
 
-target_include_directories(M4Decimator
+target_include_directories(qiw_M4Decimator
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(M4Decimator
+target_link_libraries(qiw_M4Decimator
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(M4Decimator PROPERTIES
+set_target_properties(qiw_M4Decimator PROPERTIES
     AUTOMOC ON
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(ValueClassification OBJECT
+add_library(qiw_ValueClassification OBJECT
     internal/ValueClassification.cpp
     internal/ValueClassification.h
 )
 
-target_include_directories(ValueClassification
+target_include_directories(qiw_ValueClassification
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(ValueClassification
+target_link_libraries(qiw_ValueClassification
     PUBLIC
         Qt6::Core
 )
 
-set_target_properties(ValueClassification PROPERTIES
+set_target_properties(qiw_ValueClassification PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(ValueStateDrawing OBJECT
+add_library(qiw_ValueStateDrawing OBJECT
     internal/ValueStateDrawing.cpp
     internal/ValueStateDrawing.h
 )
 
-target_include_directories(ValueStateDrawing
+target_include_directories(qiw_ValueStateDrawing
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(ValueStateDrawing
+target_link_libraries(qiw_ValueStateDrawing
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(ValueStateDrawing PROPERTIES
+set_target_properties(qiw_ValueStateDrawing PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(CircularBargraphSegments OBJECT
+add_library(qiw_CircularBargraphSegments OBJECT
     internal/CircularBargraphSegments.cpp
     internal/CircularBargraphSegments.h
 )
 
-target_include_directories(CircularBargraphSegments
+target_include_directories(qiw_CircularBargraphSegments
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(CircularBargraphSegments
+target_link_libraries(qiw_CircularBargraphSegments
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(CircularBargraphSegments PROPERTIES
+set_target_properties(qiw_CircularBargraphSegments PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(LinearGaugeScale OBJECT
+add_library(qiw_LinearGaugeScale OBJECT
     internal/LinearGaugeScale.cpp
     internal/LinearGaugeScale.h
 )
 
-target_include_directories(LinearGaugeScale
+target_include_directories(qiw_LinearGaugeScale
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-set_target_properties(LinearGaugeScale PROPERTIES
+set_target_properties(qiw_LinearGaugeScale PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(IndustrialSwitchLayout OBJECT
+add_library(qiw_IndustrialSwitchLayout OBJECT
     internal/IndustrialSwitchLayout.cpp
     internal/IndustrialSwitchLayout.h
 )
 
-target_include_directories(IndustrialSwitchLayout
+target_include_directories(qiw_IndustrialSwitchLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(IndustrialSwitchLayout
+target_link_libraries(qiw_IndustrialSwitchLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(IndustrialSwitchLayout PROPERTIES
+set_target_properties(qiw_IndustrialSwitchLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(RadialGaugeLayout OBJECT
+add_library(qiw_RadialGaugeLayout OBJECT
     internal/RadialGaugeLayout.cpp
     internal/RadialGaugeLayout.h
 )
 
-target_include_directories(RadialGaugeLayout
+target_include_directories(qiw_RadialGaugeLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-set_target_properties(RadialGaugeLayout PROPERTIES
+set_target_properties(qiw_RadialGaugeLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(FontScale OBJECT
+add_library(qiw_FontScale OBJECT
     internal/FontScale.cpp
     internal/FontScale.h
 )
 
-target_include_directories(FontScale
+target_include_directories(qiw_FontScale
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(FontScale
+target_link_libraries(qiw_FontScale
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(FontScale PROPERTIES
+set_target_properties(qiw_FontScale PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(TextMetricsTable OBJECT
+add_library(qiw_TextMetricsTable OBJECT
     internal/TextMetricsTable.cpp
     internal/TextMetricsTable.h
 )
 
-target_include_directories(TextMetricsTable
+target_include_directories(qiw_TextMetricsTable
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(TextMetricsTable
+target_link_libraries(qiw_TextMetricsTable
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(TextMetricsTable PROPERTIES
+set_target_properties(qiw_TextMetricsTable PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(LevelMeterLayout OBJECT
+add_library(qiw_LevelMeterLayout OBJECT
     internal/LevelMeterLayout.cpp
     internal/LevelMeterLayout.h
 )
 
-target_include_directories(LevelMeterLayout
+target_include_directories(qiw_LevelMeterLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(LevelMeterLayout
+target_link_libraries(qiw_LevelMeterLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(LevelMeterLayout PROPERTIES
+set_target_properties(qiw_LevelMeterLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(TankDisplayLayout OBJECT
+add_library(qiw_TankDisplayLayout OBJECT
     internal/TankDisplayLayout.cpp
     internal/TankDisplayLayout.h
 )
 
-target_include_directories(TankDisplayLayout
+target_include_directories(qiw_TankDisplayLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(TankDisplayLayout
+target_link_libraries(qiw_TankDisplayLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(TankDisplayLayout PROPERTIES
+set_target_properties(qiw_TankDisplayLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(IndustrialSliderLayout OBJECT
+add_library(qiw_IndustrialSliderLayout OBJECT
     internal/IndustrialSliderLayout.cpp
     internal/IndustrialSliderLayout.h
 )
 
-target_include_directories(IndustrialSliderLayout
+target_include_directories(qiw_IndustrialSliderLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(IndustrialSliderLayout
+target_link_libraries(qiw_IndustrialSliderLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(IndustrialSliderLayout PROPERTIES
+set_target_properties(qiw_IndustrialSliderLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(ThumbwheelSwitchLayout OBJECT
+add_library(qiw_ThumbwheelSwitchLayout OBJECT
     internal/ThumbwheelSwitchLayout.cpp
     internal/ThumbwheelSwitchLayout.h
 )
 
-target_include_directories(ThumbwheelSwitchLayout
+target_include_directories(qiw_ThumbwheelSwitchLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(ThumbwheelSwitchLayout
+target_link_libraries(qiw_ThumbwheelSwitchLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(ThumbwheelSwitchLayout PROPERTIES
+set_target_properties(qiw_ThumbwheelSwitchLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(ValveIndicatorLayout OBJECT
+add_library(qiw_ValveIndicatorLayout OBJECT
     internal/ValveIndicatorLayout.cpp
     internal/ValveIndicatorLayout.h
 )
 
-target_include_directories(ValveIndicatorLayout
+target_include_directories(qiw_ValveIndicatorLayout
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
 )
 
-target_link_libraries(ValveIndicatorLayout
+target_link_libraries(qiw_ValveIndicatorLayout
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(ValveIndicatorLayout PROPERTIES
+set_target_properties(qiw_ValveIndicatorLayout PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
 
-add_library(AnalysisChartView OBJECT
+add_library(qiw_AnalysisChartView OBJECT
     internal/AnalysisChartView.cpp
     internal/AnalysisChartView.h
     internal/AnalysisPyramid.cpp
     internal/AnalysisPyramid.h
 )
 
-target_include_directories(AnalysisChartView
+target_include_directories(qiw_AnalysisChartView
     PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/internal
         ${PROJECT_SOURCE_DIR}/include
 )
 
-target_link_libraries(AnalysisChartView
+target_link_libraries(qiw_AnalysisChartView
     PUBLIC
         Qt6::Core
         Qt6::Gui
 )
 
-set_target_properties(AnalysisChartView PROPERTIES
+set_target_properties(qiw_AnalysisChartView PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
     CXX_VISIBILITY_PRESET hidden
     VISIBILITY_INLINES_HIDDEN ON
 )
@@ -367,22 +387,22 @@ add_library(QtIndustrialWidgets ${QTINDUSTRIALWIDGETS_LIBRARY_TYPE}
     ValveIndicator.cpp
     IndustrialSlider.cpp
     ThumbwheelSwitch.cpp
-    $<TARGET_OBJECTS:NumberFormat>
-    $<TARGET_OBJECTS:ValueClassification>
-    $<TARGET_OBJECTS:ValueStateDrawing>
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:CircularBargraphSegments>
-    $<TARGET_OBJECTS:LinearGaugeScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:IndustrialSwitchLayout>
-    $<TARGET_OBJECTS:LevelMeterLayout>
-    $<TARGET_OBJECTS:TankDisplayLayout>
-    $<TARGET_OBJECTS:ValveIndicatorLayout>
-    $<TARGET_OBJECTS:IndustrialSliderLayout>
-    $<TARGET_OBJECTS:ThumbwheelSwitchLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:TextMetricsTable>
-    $<TARGET_OBJECTS:AnalysisChartView>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
+    $<TARGET_OBJECTS:qiw_ValueClassification>
+    $<TARGET_OBJECTS:qiw_ValueStateDrawing>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_CircularBargraphSegments>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_IndustrialSwitchLayout>
+    $<TARGET_OBJECTS:qiw_LevelMeterLayout>
+    $<TARGET_OBJECTS:qiw_TankDisplayLayout>
+    $<TARGET_OBJECTS:qiw_ValveIndicatorLayout>
+    $<TARGET_OBJECTS:qiw_IndustrialSliderLayout>
+    $<TARGET_OBJECTS:qiw_ThumbwheelSwitchLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_TextMetricsTable>
+    $<TARGET_OBJECTS:qiw_AnalysisChartView>
     ${PROJECT_SOURCE_DIR}/include/QtIndustrialWidgets/qtindustrialwidgets_global.h
     ${PROJECT_SOURCE_DIR}/include/QtIndustrialWidgets/ValueState.h
     ${PROJECT_SOURCE_DIR}/include/QtIndustrialWidgets/RadialGauge.h

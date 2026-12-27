@@ -61,8 +61,8 @@ Only the dark theme at DPR 2 is committed. CI exports both themes and uploads th
 ## On GitHub Pages
 
 The committed images are also the images of the [documentation site](https://paolosereno.github.io/QtIndustrialWidgets/):
-the CMake `docs` target copies `docs/images/` into the Doxygen output, and the landing page (`docs/site/`, target
-`site`) shows them. They are not copied anywhere else in the repository.
+the CMake `qiw_docs` target copies `docs/images/` into the Doxygen output, and the landing page (`docs/site/`, target
+`qiw_site`) shows them. They are not copied anywhere else in the repository.
 
 ## Determinism
 

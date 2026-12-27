@@ -18,7 +18,7 @@ configure_file(${DOXYGEN_IN} ${DOXYGEN_OUT} @ONLY)
 # Doxygen writes every page into html/ itself.
 set(DOXYGEN_HTML_DIR ${CMAKE_CURRENT_BINARY_DIR}/html)
 
-add_custom_target(docs
+add_custom_target(qiw_docs
     COMMAND ${DOXYGEN_EXECUTABLE} ${DOXYGEN_OUT}
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/images ${DOXYGEN_HTML_DIR}/docs/images
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/images ${DOXYGEN_HTML_DIR}/images
@@ -27,10 +27,12 @@ add_custom_target(docs
     VERBATIM
 )
 
+# The targets carry the qiw_ prefix, so that they do not clash with the docs target of a parent project (#248).
+
 # The GitHub Pages site: the landing page (docs/site) at the root, the Doxygen output under api/, and a redirect
 # stub at the old root address of every Doxygen page (see docs/site/assemble_site.cmake)
 set(QIW_SITE_DIR ${CMAKE_BINARY_DIR}/site)
-add_custom_target(site
+add_custom_target(qiw_site
     COMMAND ${CMAKE_COMMAND}
             -DHTML_DIR=${DOXYGEN_HTML_DIR}
             -DSITE_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/site
@@ -39,4 +41,4 @@ add_custom_target(site
     COMMENT "Assembling the GitHub Pages site in ${QIW_SITE_DIR}"
     VERBATIM
 )
-add_dependencies(site docs)
+add_dependencies(qiw_site qiw_docs)

@@ -114,11 +114,11 @@ jobs:
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
-            -DBUILD_DOCS=ON \
-            -DBUILD_TESTS=ON \
-            -DBUILD_EXAMPLES=ON \
-            -DBUILD_BENCHMARKS=ON \
-            -DBUILD_DESIGNER_PLUGIN=ON | tee configure.log
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_BENCHMARKS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON | tee configure.log
           # The test of the installed Designer plugin (#127) runs only when the plugin is built
           grep -q "QtIndustrialWidgets: Qt Designer found, building designer plugin" configure.log
 
@@ -197,7 +197,7 @@ jobs:
       # The GitHub Pages site (#80): landing page at the root, Doxygen under api/ with the gallery images,
       # redirect stubs at the old addresses
       - name: Build Doxygen documentation and the Pages site
-        run: cmake --build build --target site
+        run: cmake --build build --target qiw_site
 
       - name: Check the Pages site
         run: python3 tools/check_site.py build/site
@@ -246,10 +246,10 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
-            -DBUILD_DOCS=OFF \
-            -DBUILD_TESTS=ON \
-            -DBUILD_EXAMPLES=ON \
-            -DBUILD_DESIGNER_PLUGIN=ON | tee configure.log
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON | tee configure.log
           # The job must build against Qt 6.2.4, not another Qt found on the runner
           grep -q "QtIndustrialWidgets: Using Qt 6.2.4" configure.log
           # The test of the installed Designer plugin (#127) runs only when the plugin is built
@@ -326,10 +326,10 @@ jobs:
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
             -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR" \
             -DCMAKE_INSTALL_PREFIX="$QT_ROOT_DIR" \
-            -DBUILD_DOCS=OFF \
-            -DBUILD_TESTS=OFF \
-            -DBUILD_EXAMPLES=OFF \
-            -DBUILD_DESIGNER_PLUGIN=ON | tee configure.log
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON | tee configure.log
           grep -q "QtIndustrialWidgets: Using Qt 6.2.4" configure.log
           grep -F "Designer plugin destination:" configure.log
           grep -qF "Designer plugin destination: plugins/designer (Qt's plugin directory: CMAKE_INSTALL_PREFIX is Qt's prefix)" configure.log
@@ -393,10 +393,10 @@ jobs:
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
-            -DBUILD_DOCS=OFF \
-            -DBUILD_TESTS=ON \
-            -DBUILD_EXAMPLES=ON \
-            -DBUILD_DESIGNER_PLUGIN=ON | tee configure.log
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON | tee configure.log
           grep -qF "QtIndustrialWidgets: Qt Designer found, building designer plugin" configure.log
 
       - name: Build all targets
@@ -516,10 +516,10 @@ jobs:
             -DCMAKE_COMPILE_WARNING_AS_ERROR=ON \
             -DCMAKE_CXX_FLAGS="-Wno-error=deprecated-declarations" \
             -DCMAKE_PREFIX_PATH="$(brew --prefix qt)" \
-            -DBUILD_DOCS=OFF \
-            -DBUILD_TESTS=ON \
-            -DBUILD_EXAMPLES=ON \
-            -DBUILD_DESIGNER_PLUGIN=ON | tee configure.log
+            -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF \
+            -DQTINDUSTRIALWIDGETS_BUILD_TESTS=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=ON \
+            -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON | tee configure.log
           # The test of the installed Designer plugin (#127) runs only when the plugin is built
           grep -q "QtIndustrialWidgets: Qt Designer found, building designer plugin" configure.log
 

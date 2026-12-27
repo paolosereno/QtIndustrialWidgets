@@ -51,6 +51,12 @@ Behaviour changes that can reach code using the library. The entries below give 
   51 × 16 with DejaVu Sans 9 pt at 96 dpi), so a row of labelled LEDs can no longer be squeezed below the width of its
   labels, and the windows that hold one get a larger minimum. Check those layouts. See
   [LedIndicator](docs/widgets.md#ledindicator).
+- **CMake: the options are `QTINDUSTRIALWIDGETS_BUILD_*`, off in a subproject; the docs targets are `qiw_docs` and
+  `qiw_site`** (#248). Configure with `-DQTINDUSTRIALWIDGETS_BUILD_TESTS=…` (and `…_EXAMPLES`, `…_DOCS`,
+  `…_DESIGNER_PLUGIN`, `…_BENCHMARKS`); the old names still work, with a deprecation message, and an existing build
+  directory keeps them in its cache until they are removed. A project that adds the library with `FetchContent` or
+  `add_subdirectory()` no longer builds its tests, examples, docs and plugin: drop the `set(BUILD_… OFF …)` lines. See
+  [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Added
 - **Example `WaveformGenerator`**: sine, triangle or square wave in a `StripChart`, selected with an
@@ -127,8 +133,20 @@ Behaviour changes that can reach code using the library. The entries below give 
   `minimumSizeHint()` of a labelled LED is the margins, a 12 px lamp, the spacing and the whole label, and follows the
   text, the font and the logical DPI; where the label would pass the right edge the lamp is smaller (down to 12 px)
   instead. `sizeHint()` and the size policy do not change. See [LedIndicator](docs/widgets.md#ledindicator).
+- **The library as a subproject** (#248): the tests, examples, docs and Designer plugin are on by default only when the
+  library is the top-level project; the internal targets carry the `qiw_` prefix (`qiw_docs`, `qiw_site`, the OBJECT
+  libraries), so a parent with its own `docs` target configures; the OBJECT libraries are explicitly
+  `POSITION_INDEPENDENT_CODE`. See [Getting started](docs/getting_started.md#method-1-fetchcontent).
+
+### Deprecated
+- **`BUILD_TESTS`, `BUILD_EXAMPLES`, `BUILD_DOCS`, `BUILD_DESIGNER_PLUGIN`, `BUILD_BENCHMARKS`** (#248): read until 3.0
+  with a deprecation message; use the `QTINDUSTRIALWIDGETS_BUILD_*` names. See
+  [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Fixed
+- **Line ends of the repository** (#249): `.gitattributes` stores text files with LF (`* text=auto`) and keeps LF in
+  the checkout of `*.sh`, `*.py`, `*.cmake` and `CMakeLists.txt`, so a Windows checkout with `core.autocrlf=true` no
+  longer breaks the scripts; images and fonts are `binary`. See [.gitattributes](.gitattributes).
 - **`LevelMeter`, `IndustrialSwitch`: the texts and the size hints follow the logical DPI of the widget** (#282): the
   texts of the cached background took the size of the primary screen's DPI, and after a move to a screen of another
   DPI the switch kept the size hints of the old one (with Qt 6.6 and later, both widgets kept the old DPI). See
@@ -158,6 +176,10 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **vcpkg port**: `portfile.cmake` carries the SHA512 of the `v2.8.1` tag archive (the hash exists only after the tag).
 
 ### Tests
+- **The library as a subproject** (#248): the CMake script test `subproject` configures a parent project with its own
+  `docs` target that adds the library, checks that the options are off, the target prefixes, `-fPIC` on the internal
+  sources, the old option names with their message and the top-level defaults, and builds a `RadialGauge` with it.
+  See [tests/SubprojectTest.cmake](tests/SubprojectTest.cmake).
 - **`LinearGauge`: the vertical scale labels keep the minimum gap** (#276): `verticalLabelsKeepTheMinimumGap` checks the
   line boxes of the drawn labels from `minimumSizeHint()` up; half the gap was caught by no test. See
   [LinearGauge](docs/widgets.md#lineargauge).
