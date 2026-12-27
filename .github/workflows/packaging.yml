@@ -63,6 +63,8 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 jobs:
+  # timeout-minutes on every job (#250): twice the longest of the last 10 green runs on main, rounded up to 5 minutes,
+  # at least 10, instead of the 6-hour default (a hung GUI test). The measured durations are in the pull request.
   # ============================================================
   # vcpkg: the port from ports/ as an overlay, on Linux, Windows (static and dynamic) and macOS.
   # - With port=released (workflow_dispatch only), the port as it is: it downloads the archive of the release
@@ -77,6 +79,7 @@ jobs:
   vcpkg:
     name: vcpkg (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
@@ -265,6 +268,7 @@ jobs:
   vcpkg-registry:
     name: vcpkg registry (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -386,6 +390,7 @@ jobs:
   conan:
     name: Conan (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:

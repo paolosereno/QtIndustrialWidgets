@@ -67,6 +67,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **CI workflows** (#250): permissions per job (`pages` and `id-token` only for `deploy-pages`, `contents: write` only
+  for `publish-release`), `timeout-minutes` on every job, the REUSE check on `ubuntu-24.04`, and the Qt of the Windows
+  jobs cached. See [.github/workflows](.github/workflows).
 - **`Compass`: the minimum size comes from the font, and the card texts fit from it up** (#226). `minimumSizeHint()` was
   a fixed 110 × 110, at which the ring labels overlapped and touched the ticks; it is now computed from the widget font
   at the logical DPI of the widget, and grows with a wider font. The constructor no longer calls `setMinimumSize()`, so
