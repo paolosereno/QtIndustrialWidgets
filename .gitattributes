@@ -2,5 +2,29 @@
 #
 # SPDX-License-Identifier: MIT
 
+# Line ends (#249): git detects text files and stores them with LF in the repository; the checkout follows the
+# platform (core.autocrlf, core.eol).
+* text=auto
+
+# Files that run or are parsed on every platform keep LF in the checkout too: a shell script with CRLF fails
+# (/bin/bash^M).
+*.sh text eol=lf
+*.py text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+
+# Binary files: no line-end conversion, no textual diff, no merge.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.pdf binary
+
+# The sample of the CSV chart viewer keeps its CRLF line ends byte for byte (#302): no conversion.
+/examples/CsvChartViewer/sample_telemetry.csv -text
+
 # Not part of the source archives (git archive, GitHub release archives): Claude Code settings
 /.claude export-ignore

@@ -126,6 +126,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   instead. `sizeHint()` and the size policy do not change. See [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Fixed
+- **Line ends of the repository** (#249): `.gitattributes` stores text files with LF (`* text=auto`) and keeps LF in
+  the checkout of `*.sh`, `*.py`, `*.cmake` and `CMakeLists.txt`, so a Windows checkout with `core.autocrlf=true` no
+  longer breaks the scripts; images and fonts are `binary`. See [.gitattributes](.gitattributes).
 - **`LevelMeter`, `IndustrialSwitch`: the texts and the size hints follow the logical DPI of the widget** (#282): the
   texts of the cached background took the size of the primary screen's DPI, and after a move to a screen of another
   DPI the switch kept the size hints of the old one (with Qt 6.6 and later, both widgets kept the old DPI). See
