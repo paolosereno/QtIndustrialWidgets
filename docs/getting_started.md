@@ -32,20 +32,16 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/paolosereno/QtIndustrialWidgets.git
     GIT_TAG        v2.8.1
 )
-
-# Optional: do not build the examples, the Designer plugin and the tests
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_DESIGNER_PLUGIN OFF CACHE BOOL "" FORCE)
-set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-
 FetchContent_MakeAvailable(QtIndustrialWidgets)
 
-# Link to your application target
-target_link_libraries(my_app
-    PRIVATE
-        QtIndustrialWidgets::QtIndustrialWidgets
-)
+target_link_libraries(my_app PRIVATE QtIndustrialWidgets::QtIndustrialWidgets)
 ```
+
+Added this way (`FetchContent` or `add_subdirectory()`), the library builds only itself: its tests, examples, docs and
+Designer plugin are off unless the project turns on `QTINDUSTRIALWIDGETS_BUILD_TESTS`, `…_EXAMPLES`, `…_DOCS` or
+`…_DESIGNER_PLUGIN` (#248). Up to v2.8.1 they were on in a subproject too: with those tags, put
+`set(BUILD_TESTS OFF CACHE BOOL "" FORCE)`, and the same for `BUILD_EXAMPLES`, `BUILD_DOCS` and `BUILD_DESIGNER_PLUGIN`,
+before `FetchContent_MakeAvailable()`.
 
 Pinning `GIT_TAG` to a release tag is recommended over `main`, which can change at any time and break reproducible builds.
 

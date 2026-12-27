@@ -5,7 +5,7 @@
 
 """Checks the GitHub Pages site assembled by the CMake target "site" (Python standard library only).
 
-  check_site.py SITE_DIR          checks the files (run in CI after "cmake --build build --target site"):
+  check_site.py SITE_DIR          checks the files (run in CI after "cmake --build build --target qiw_site"):
     - every local href and src of the landing page resolves to a file of the site, with its #anchor;
     - every other HTML file at the root is a redirect stub whose target exists under api/;
     - the old pages of the classes in MOVED_CLASSES (api/class<Name>.html and class<Name>.html, published until #144)

@@ -59,12 +59,16 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/paolosereno/QtIndustrialWidgets.git
     GIT_TAG        v2.8.1
 )
-set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(BUILD_DESIGNER_PLUGIN OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(QtIndustrialWidgets)
 
 target_link_libraries(my_app PRIVATE QtIndustrialWidgets::QtIndustrialWidgets)
 ```
+
+Added this way (`FetchContent` or `add_subdirectory()`), the library builds only itself: its tests, examples, docs and
+Designer plugin are off unless the project turns on `QTINDUSTRIALWIDGETS_BUILD_TESTS`, `…_EXAMPLES`, `…_DOCS` or
+`…_DESIGNER_PLUGIN` (#248). Up to v2.8.1 they were on in a subproject too: with those tags, put
+`set(BUILD_TESTS OFF CACHE BOOL "" FORCE)`, and the same for `BUILD_EXAMPLES`, `BUILD_DOCS` and `BUILD_DESIGNER_PLUGIN`,
+before `FetchContent_MakeAvailable()`.
 
 ```cpp
 #include <QtIndustrialWidgets/RadialGauge.h>
@@ -155,7 +159,8 @@ speedometer->setActiveSegmentColor(QColor(0, 229, 255));
   obligations under the LGPL (for example, allowing users to relink the application with a modified Qt); check
   [Qt's licensing terms](https://www.qt.io/licensing/) for how you distribute your application.
 
-The interactive gallery is built by default (`BUILD_EXAMPLES`): `./build/bin/QtIndustrialWidgetsGallery`.
+The interactive gallery is built by default (`QTINDUSTRIALWIDGETS_BUILD_EXAMPLES`):
+`./build/bin/QtIndustrialWidgetsGallery`.
 The CSV chart viewer ([examples/CsvChartViewer](examples/CsvChartViewer)), built with it, plots a multi-channel
 CSV in an `AnalysisChart` with the two measurement cursors: `./build/bin/CsvChartViewer` opens the sample CSV built into
 it, `--csv <file>` another one.
@@ -165,8 +170,8 @@ The waveform generator ([examples/WaveformGenerator](examples/WaveformGenerator)
 
 ## Qt Designer
 
-With `BUILD_DESIGNER_PLUGIN` (on by default, switched off when Qt `Designer` is not found), the plugin
-`QtIndustrialWidgetsPlugin` registers the 16 widgets in the **Industrial Widgets** category of Qt Designer and Qt
+With `QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN` (on by default, switched off when Qt `Designer` is not found), the
+plugin `QtIndustrialWidgetsPlugin` registers the 16 widgets in the **Industrial Widgets** category of Qt Designer and Qt
 Creator. Installation: [docs/designer_plugin.md](docs/designer_plugin.md).
 
 ## Documentation
@@ -181,7 +186,8 @@ API reference and guides on GitHub Pages: <https://paolosereno.github.io/QtIndus
 - **[StripChart](docs/strip_chart.md)** and **[AnalysisChart](docs/analysis_chart.md)**: guides of the two charts.
 - **[Benchmark Report](docs/benchmarks.md)** and **[Documentation images](docs/gallery_images.md)**.
 
-To build the documentation locally (needs Doxygen; Graphviz is optional): `cmake --build build --target docs`, output
+To build the documentation locally (needs Doxygen; Graphviz is optional): `cmake --build build --target qiw_docs`,
+output
 in `build/docs/html/index.html`. Without a CMake build, from the project root:
 ```bash
 mkdir -p build/docs   # Doxygen creates only the last folder of OUTPUT_DIRECTORY

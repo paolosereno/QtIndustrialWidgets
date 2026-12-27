@@ -37,10 +37,10 @@ rm -rf "$build_dir"
 cmake -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
-    -DBUILD_DOCS=OFF \
-    -DBUILD_TESTS=OFF \
-    -DBUILD_EXAMPLES=OFF \
-    -DBUILD_DESIGNER_PLUGIN=ON
+    -DQTINDUSTRIALWIDGETS_BUILD_DOCS=OFF \
+    -DQTINDUSTRIALWIDGETS_BUILD_TESTS=OFF \
+    -DQTINDUSTRIALWIDGETS_BUILD_EXAMPLES=OFF \
+    -DQTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN=ON
 cmake --build "$build_dir"
 
 # The packages ship the Designer plugin: fail instead of packaging without it
