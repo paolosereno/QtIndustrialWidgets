@@ -54,11 +54,11 @@ class QtIndustrialWidgetsConan(ConanFile):
     def generate(self):
         CMakeDeps(self).generate()
         tc = CMakeToolchain(self)
-        tc.variables["BUILD_EXAMPLES"] = False
-        tc.variables["BUILD_TESTS"] = False
-        tc.variables["BUILD_DOCS"] = False
-        tc.variables["BUILD_DESIGNER_PLUGIN"] = False
-        tc.variables["BUILD_BENCHMARKS"] = False
+        tc.variables["QTINDUSTRIALWIDGETS_BUILD_EXAMPLES"] = False
+        tc.variables["QTINDUSTRIALWIDGETS_BUILD_TESTS"] = False
+        tc.variables["QTINDUSTRIALWIDGETS_BUILD_DOCS"] = False
+        tc.variables["QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN"] = False
+        tc.variables["QTINDUSTRIALWIDGETS_BUILD_BENCHMARKS"] = False
         tc.generate()
 
     def build(self):

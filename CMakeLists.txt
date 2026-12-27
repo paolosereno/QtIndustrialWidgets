@@ -32,14 +32,32 @@ find_package(Qt6 6.2 REQUIRED COMPONENTS Core Gui Widgets)
 
 message(STATUS "QtIndustrialWidgets: Using Qt ${Qt6_VERSION}")
 
-# Options
-option(BUILD_DESIGNER_PLUGIN "Build the Qt Designer plugin" ON)
-option(BUILD_EXAMPLES "Build the example applications (gallery, CSV chart viewer, waveform generator)" ON)
-option(BUILD_TESTS "Build the unit test suite" ON)
-option(BUILD_DOCS "Build API documentation using Doxygen" ON)
+# Options (#248). Prefixed, so that a project that adds this one with add_subdirectory() or FetchContent keeps its own
+# BUILD_TESTS & co. The tests, the examples, the docs and the Designer plugin are on by default only when this is the
+# top-level project (PROJECT_IS_TOP_LEVEL needs CMake 3.21). The old unprefixed names are still read, with a
+# deprecation message, until 3.0: a QTINDUSTRIALWIDGETS_BUILD_* that is set wins over its old name.
+if(CMAKE_SOURCE_DIR STREQUAL PROJECT_SOURCE_DIR)
+    set(QTINDUSTRIALWIDGETS_TOP_LEVEL ON)
+else()
+    set(QTINDUSTRIALWIDGETS_TOP_LEVEL OFF)
+endif()
+foreach(qiw_option DESIGNER_PLUGIN EXAMPLES TESTS DOCS BENCHMARKS)
+    if(NOT DEFINED QTINDUSTRIALWIDGETS_BUILD_${qiw_option} AND DEFINED BUILD_${qiw_option})
+        message(DEPRECATION "QtIndustrialWidgets: BUILD_${qiw_option} is deprecated and will be ignored from 3.0: "
+                            "use QTINDUSTRIALWIDGETS_BUILD_${qiw_option}")
+        # A normal variable: option() below then leaves it as it is (CMP0077)
+        set(QTINDUSTRIALWIDGETS_BUILD_${qiw_option} "${BUILD_${qiw_option}}")
+    endif()
+endforeach()
+option(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN "Build the Qt Designer plugin" ${QTINDUSTRIALWIDGETS_TOP_LEVEL})
+option(QTINDUSTRIALWIDGETS_BUILD_EXAMPLES
+       "Build the example applications (gallery, CSV chart viewer, waveform generator)" ${QTINDUSTRIALWIDGETS_TOP_LEVEL})
+option(QTINDUSTRIALWIDGETS_BUILD_TESTS "Build the unit test suite" ${QTINDUSTRIALWIDGETS_TOP_LEVEL})
+option(QTINDUSTRIALWIDGETS_BUILD_DOCS "Build API documentation using Doxygen" ${QTINDUSTRIALWIDGETS_TOP_LEVEL})
+option(QTINDUSTRIALWIDGETS_BUILD_BENCHMARKS "Build benchmark targets" OFF)
 
 # Check for Qt Designer module if plugin requested
-if(BUILD_DESIGNER_PLUGIN)
+if(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN)
     find_package(Qt6Designer QUIET)
     if(NOT Qt6Designer_FOUND)
         # Try alternate component name
@@ -50,7 +68,7 @@ if(BUILD_DESIGNER_PLUGIN)
         message(STATUS "QtIndustrialWidgets: Qt Designer found, building designer plugin")
     else()
         message(STATUS "QtIndustrialWidgets: Qt Designer NOT found, disabling designer plugin")
-        set(BUILD_DESIGNER_PLUGIN OFF)
+        set(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN OFF)
     endif()
 endif()
 
@@ -62,39 +80,38 @@ include(CMakePackageConfigHelpers)
 add_subdirectory(src)
 
 # Qt Designer plugin target
-if(BUILD_DESIGNER_PLUGIN)
+if(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN)
     add_subdirectory(plugin)
 endif()
 
 # Example applications: the showcase gallery, the CSV chart viewer and the waveform generator
-if(BUILD_EXAMPLES)
+if(QTINDUSTRIALWIDGETS_BUILD_EXAMPLES)
     add_subdirectory(examples/gallery)
     add_subdirectory(examples/CsvChartViewer)
     add_subdirectory(examples/WaveformGenerator)
 endif()
 
 # Unit tests suite
-if(BUILD_TESTS)
+if(QTINDUSTRIALWIDGETS_BUILD_TESTS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     enable_testing()
     add_subdirectory(tests)
 endif()
 
 # Benchmarks suite (independent of ctest)
-option(BUILD_BENCHMARKS "Build benchmark targets" OFF)
-if(BUILD_BENCHMARKS)
+if(QTINDUSTRIALWIDGETS_BUILD_BENCHMARKS)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_subdirectory(benchmarks)
 endif()
 
 # Doxygen documentation target
-if(BUILD_DOCS)
+if(QTINDUSTRIALWIDGETS_BUILD_DOCS)
     find_package(Doxygen OPTIONAL_COMPONENTS dot)
     if(DOXYGEN_FOUND)
-        message(STATUS "QtIndustrialWidgets: Doxygen found, enabling 'docs' target")
+        message(STATUS "QtIndustrialWidgets: Doxygen found, enabling 'qiw_docs' target")
         add_subdirectory(docs)
     else()
-        message(STATUS "QtIndustrialWidgets: Doxygen not found, 'docs' target disabled (install doxygen and graphviz to build docs)")
+        message(STATUS "QtIndustrialWidgets: Doxygen not found, 'qiw_docs' target disabled (install doxygen and graphviz to build docs)")
     endif()
 endif()
 

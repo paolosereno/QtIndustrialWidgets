@@ -50,10 +50,10 @@ endfunction()
 
 add_executable(tst_RadialGauge
     tst_RadialGauge.cpp
-    $<TARGET_OBJECTS:LinearGaugeScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:ValueClassification>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_ValueClassification>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_RadialGauge
     PRIVATE
@@ -76,9 +76,9 @@ set_target_properties(tst_RadialGauge PROPERTIES
 add_dpr_tests(tst_RadialGauge)
 add_executable(tst_LinearGauge
     tst_LinearGauge.cpp
-    $<TARGET_OBJECTS:LinearGaugeScale>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_LinearGauge
     PRIVATE
@@ -103,7 +103,7 @@ add_dpr_tests(tst_LinearGauge)
 add_executable(tst_ReadoutContrast
     tst_ReadoutContrast.cpp
     ${PROJECT_SOURCE_DIR}/examples/gallery/GalleryTheme.cpp
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_ReadoutContrast
     PRIVATE
@@ -125,8 +125,8 @@ set_target_properties(tst_ReadoutContrast PROPERTIES
 add_dpr_tests(tst_ReadoutContrast)
 add_executable(tst_RadialGaugeLayout
     tst_RadialGaugeLayout.cpp
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_RadialGaugeLayout
     PRIVATE
@@ -148,10 +148,10 @@ target_include_directories(tst_LedIndicator PRIVATE ${PROJECT_SOURCE_DIR}/src)
 add_industrial_widget_test(tst_ValueLimitProperties)
 add_executable(tst_IndustrialKnob
     tst_IndustrialKnob.cpp
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:LinearGaugeScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_IndustrialKnob
     PRIVATE
@@ -172,8 +172,8 @@ set_target_properties(tst_IndustrialKnob PROPERTIES
 add_dpr_tests(tst_IndustrialKnob)
 add_executable(tst_StripChart
     tst_StripChart.cpp
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_StripChart
     PRIVATE
@@ -194,9 +194,9 @@ set_target_properties(tst_StripChart PROPERTIES
 add_dpr_tests(tst_StripChart)
 add_executable(tst_AnalysisChartView
     tst_AnalysisChartView.cpp
-    $<TARGET_OBJECTS:AnalysisChartView>
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_AnalysisChartView>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_AnalysisChartView
     PRIVATE
@@ -214,8 +214,8 @@ set_target_properties(tst_AnalysisChartView PROPERTIES
 add_dpr_tests(tst_AnalysisChartView)
 add_executable(tst_AnalysisChart
     tst_AnalysisChart.cpp
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_AnalysisChart
     PRIVATE
@@ -237,7 +237,7 @@ add_dpr_tests(tst_AnalysisChart)
 
 add_executable(tst_IndustrialSwitch
     tst_IndustrialSwitch.cpp
-    $<TARGET_OBJECTS:IndustrialSwitchLayout>
+    $<TARGET_OBJECTS:qiw_IndustrialSwitchLayout>
 )
 target_link_libraries(tst_IndustrialSwitch
     PRIVATE
@@ -258,9 +258,9 @@ set_target_properties(tst_IndustrialSwitch PROPERTIES
 add_dpr_tests(tst_IndustrialSwitch)
 add_executable(tst_LevelMeter
     tst_LevelMeter.cpp
-    $<TARGET_OBJECTS:LevelMeterLayout>
-    $<TARGET_OBJECTS:NumberFormat>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_LevelMeterLayout>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_LevelMeter
     PRIVATE
@@ -281,9 +281,9 @@ set_target_properties(tst_LevelMeter PROPERTIES
 add_dpr_tests(tst_LevelMeter)
 add_executable(tst_LevelMeterLayout
     tst_LevelMeterLayout.cpp
-    $<TARGET_OBJECTS:LevelMeterLayout>
-    $<TARGET_OBJECTS:NumberFormat>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_LevelMeterLayout>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_LevelMeterLayout
     PRIVATE
@@ -305,9 +305,9 @@ target_include_directories(tst_Compass PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_compile_definitions(tst_Compass PRIVATE QIW_TEST_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fonts")
 add_executable(tst_CircularBargraph
     tst_CircularBargraph.cpp
-    $<TARGET_OBJECTS:CircularBargraphSegments>
-    $<TARGET_OBJECTS:ValueClassification>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_CircularBargraphSegments>
+    $<TARGET_OBJECTS:qiw_ValueClassification>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_CircularBargraph
     PRIVATE
@@ -329,8 +329,8 @@ add_dpr_tests(tst_CircularBargraph)
 
 add_executable(tst_M4Decimator
     tst_M4Decimator.cpp
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_M4Decimator
     PRIVATE
@@ -353,7 +353,7 @@ add_dpr_tests(tst_M4Decimator)
 # Fixed-point text without negative zero (#46)
 add_executable(tst_NumberFormat
     tst_NumberFormat.cpp
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_NumberFormat
     PRIVATE
@@ -447,8 +447,8 @@ add_dpr_tests(tst_GalleryTheme)
 #   built and run on Linux only.
 add_executable(tst_M4DecimatorAllocations
     tst_M4DecimatorAllocations.cpp
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_M4DecimatorAllocations PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 target_include_directories(tst_M4DecimatorAllocations PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src)
@@ -459,9 +459,9 @@ set_tests_properties(tst_M4DecimatorAllocations PROPERTIES ENVIRONMENT "QT_FORCE
 # #97: AnalysisPyramid (in the AnalysisChartView objects) is compiled into the executable: counted on every platform
 add_executable(tst_AnalysisPyramidAllocations
     tst_AnalysisPyramidAllocations.cpp
-    $<TARGET_OBJECTS:AnalysisChartView>
-    $<TARGET_OBJECTS:M4Decimator>
-    $<TARGET_OBJECTS:NumberFormat>
+    $<TARGET_OBJECTS:qiw_AnalysisChartView>
+    $<TARGET_OBJECTS:qiw_M4Decimator>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
 )
 target_link_libraries(tst_AnalysisPyramidAllocations PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
 target_include_directories(tst_AnalysisPyramidAllocations PRIVATE ${PROJECT_SOURCE_DIR}/src)
@@ -503,7 +503,7 @@ if(UNIX AND NOT APPLE)
 endif()
 
 # The Designer plugin of the build tree: every entry, in the order of the widget box (#154)
-if(BUILD_DESIGNER_PLUGIN)
+if(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN)
     # #246: a .ui file loaded with QUiLoader (Qt UiTools comes with Qt Designer, in Qt's tools)
     find_package(Qt6 REQUIRED COMPONENTS UiTools)
     add_executable(tst_DesignerPlugin tst_DesignerPlugin.cpp)
@@ -536,11 +536,26 @@ add_test(NAME designer_plugin_dir
             -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/designer_plugin_dir
             -P ${CMAKE_CURRENT_SOURCE_DIR}/DesignerPluginDirTest.cmake)
 
+# The library as a subproject (#248): a parent project with its own docs target adds it with add_subdirectory(), gets
+# the tests, examples, docs and plugin off, and builds a widget; the old option names still work, with a message.
+# The generator, the compiler and Qt of this build are passed on to the configures of the test.
+add_test(NAME subproject
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${PROJECT_SOURCE_DIR}
+            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/subproject
+            "-DGENERATOR=${CMAKE_GENERATOR}"
+            "-DGENERATOR_PLATFORM=${CMAKE_GENERATOR_PLATFORM}"
+            "-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
+            "-DCXX_COMPILER=${CMAKE_CXX_COMPILER}"
+            "-DCXX_COMPILER_ID=${CMAKE_CXX_COMPILER_ID}"
+            "-DQT6_DIR=${Qt6_DIR}"
+            "-DBUILD_TYPE=$<CONFIG>"
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/SubprojectTest.cmake)
+
 # The installed Qt Designer plugin must load from any prefix without a library search path (#127).
 # Windows has no run path (the DLL must be on PATH or next to designer.exe), and a plugin directory
 # outside the prefix (QT_INSTALL_PLUGINS) would be written outside the temporary prefix.
 get_property(designer_plugin_install_dir GLOBAL PROPERTY QTINDUSTRIALWIDGETS_DESIGNER_PLUGIN_INSTALL_DIR)
-if(BUILD_DESIGNER_PLUGIN AND NOT WIN32 AND NOT IS_ABSOLUTE "${designer_plugin_install_dir}")
+if(QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN AND NOT WIN32 AND NOT IS_ABSOLUTE "${designer_plugin_install_dir}")
     add_executable(designer_plugin_loader designer_plugin_loader.cpp)
     target_link_libraries(designer_plugin_loader PRIVATE Qt6::Widgets Qt6::Designer)
     add_test(NAME installed_designer_plugin
@@ -584,7 +599,7 @@ if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND QIW_FC_L
 endif()
 add_executable(tst_TankDisplayLayout
     tst_TankDisplayLayout.cpp
-    $<TARGET_OBJECTS:TankDisplayLayout>
+    $<TARGET_OBJECTS:qiw_TankDisplayLayout>
 )
 target_link_libraries(tst_TankDisplayLayout
     PRIVATE
@@ -602,10 +617,10 @@ set_target_properties(tst_TankDisplayLayout PROPERTIES
 add_dpr_tests(tst_TankDisplayLayout)
 add_executable(tst_TankDisplay
     tst_TankDisplay.cpp
-    $<TARGET_OBJECTS:TankDisplayLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_TankDisplayLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_TankDisplay
     PRIVATE
@@ -628,7 +643,7 @@ set_target_properties(tst_TankDisplay PROPERTIES
 add_dpr_tests(tst_TankDisplay)
 add_executable(tst_IndustrialSliderLayout
     tst_IndustrialSliderLayout.cpp
-    $<TARGET_OBJECTS:IndustrialSliderLayout>
+    $<TARGET_OBJECTS:qiw_IndustrialSliderLayout>
 )
 target_link_libraries(tst_IndustrialSliderLayout
     PRIVATE
@@ -646,11 +661,11 @@ set_target_properties(tst_IndustrialSliderLayout PROPERTIES
 add_dpr_tests(tst_IndustrialSliderLayout)
 add_executable(tst_IndustrialSlider
     tst_IndustrialSlider.cpp
-    $<TARGET_OBJECTS:IndustrialSliderLayout>
-    $<TARGET_OBJECTS:TankDisplayLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_IndustrialSliderLayout>
+    $<TARGET_OBJECTS:qiw_TankDisplayLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_IndustrialSlider
     PRIVATE
@@ -671,14 +686,14 @@ set_target_properties(tst_IndustrialSlider PROPERTIES
 add_dpr_tests(tst_IndustrialSlider)
 add_executable(tst_IndustrialSliderInput
     tst_IndustrialSliderInput.cpp
-    $<TARGET_OBJECTS:IndustrialSliderLayout>
-    $<TARGET_OBJECTS:ValueStateDrawing>
-    $<TARGET_OBJECTS:ValueClassification>
-    $<TARGET_OBJECTS:NumberFormat>
-    $<TARGET_OBJECTS:TankDisplayLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_IndustrialSliderLayout>
+    $<TARGET_OBJECTS:qiw_ValueStateDrawing>
+    $<TARGET_OBJECTS:qiw_ValueClassification>
+    $<TARGET_OBJECTS:qiw_NumberFormat>
+    $<TARGET_OBJECTS:qiw_TankDisplayLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_IndustrialSliderInput
     PRIVATE
@@ -699,7 +714,7 @@ set_target_properties(tst_IndustrialSliderInput PROPERTIES
 add_dpr_tests(tst_IndustrialSliderInput)
 add_executable(tst_ValveIndicatorLayout
     tst_ValveIndicatorLayout.cpp
-    $<TARGET_OBJECTS:ValveIndicatorLayout>
+    $<TARGET_OBJECTS:qiw_ValveIndicatorLayout>
 )
 target_link_libraries(tst_ValveIndicatorLayout
     PRIVATE
@@ -717,10 +732,10 @@ set_target_properties(tst_ValveIndicatorLayout PROPERTIES
 add_dpr_tests(tst_ValveIndicatorLayout)
 add_executable(tst_ValveIndicator
     tst_ValveIndicator.cpp
-    $<TARGET_OBJECTS:ValveIndicatorLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
-    $<TARGET_OBJECTS:LinearGaugeScale>
+    $<TARGET_OBJECTS:qiw_ValveIndicatorLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_LinearGaugeScale>
 )
 target_link_libraries(tst_ValveIndicator
     PRIVATE
@@ -743,7 +758,7 @@ set_target_properties(tst_ValveIndicator PROPERTIES
 add_dpr_tests(tst_ValveIndicator)
 add_executable(tst_TextMetricsTable
     tst_TextMetricsTable.cpp
-    $<TARGET_OBJECTS:TextMetricsTable>
+    $<TARGET_OBJECTS:qiw_TextMetricsTable>
 )
 target_link_libraries(tst_TextMetricsTable
     PRIVATE
@@ -762,7 +777,7 @@ set_target_properties(tst_TextMetricsTable PROPERTIES
 add_dpr_tests(tst_TextMetricsTable)
 add_executable(tst_ThumbwheelSwitchLayout
     tst_ThumbwheelSwitchLayout.cpp
-    $<TARGET_OBJECTS:ThumbwheelSwitchLayout>
+    $<TARGET_OBJECTS:qiw_ThumbwheelSwitchLayout>
 )
 target_link_libraries(tst_ThumbwheelSwitchLayout
     PRIVATE
@@ -780,9 +795,9 @@ set_target_properties(tst_ThumbwheelSwitchLayout PROPERTIES
 add_dpr_tests(tst_ThumbwheelSwitchLayout)
 add_executable(tst_ThumbwheelSwitch
     tst_ThumbwheelSwitch.cpp
-    $<TARGET_OBJECTS:ThumbwheelSwitchLayout>
-    $<TARGET_OBJECTS:FontScale>
-    $<TARGET_OBJECTS:RadialGaugeLayout>
+    $<TARGET_OBJECTS:qiw_ThumbwheelSwitchLayout>
+    $<TARGET_OBJECTS:qiw_FontScale>
+    $<TARGET_OBJECTS:qiw_RadialGaugeLayout>
 )
 target_link_libraries(tst_ThumbwheelSwitch
     PRIVATE
@@ -805,7 +820,7 @@ add_dpr_tests(tst_ThumbwheelSwitch)
 # #154, part 2: ThumbwheelSwitch operator input (mouse, keys, wheel, OnConfirm / Immediate, read-only, focus)
 add_executable(tst_ThumbwheelSwitchInput
     tst_ThumbwheelSwitchInput.cpp
-    $<TARGET_OBJECTS:ThumbwheelSwitchLayout>
+    $<TARGET_OBJECTS:qiw_ThumbwheelSwitchLayout>
 )
 target_link_libraries(tst_ThumbwheelSwitchInput
     PRIVATE

@@ -11,8 +11,9 @@ integrated in **Qt Creator**.
 
 ## Build
 
-The option `BUILD_DESIGNER_PLUGIN` is on by default. CMake builds the plugin when it finds Qt `Designer`; otherwise it
-prints `Qt Designer NOT found, disabling designer plugin` and switches the option off.
+The option `QTINDUSTRIALWIDGETS_BUILD_DESIGNER_PLUGIN` is on by default when the library is the top-level project
+(off when it is added with `add_subdirectory()` or `FetchContent`). CMake builds the plugin when it finds Qt `Designer`;
+otherwise it prints `Qt Designer NOT found, disabling designer plugin` and switches the option off.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
