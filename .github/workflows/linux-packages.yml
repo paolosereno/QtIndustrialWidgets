@@ -31,6 +31,8 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 jobs:
+  # timeout-minutes on every job (#250): twice the longest of the last 10 green runs on main, rounded up to 5 minutes,
+  # at least 10, instead of the 6-hour default (a hung GUI test). The measured durations are in the pull request.
   # ============================================================
   # The Linux release packages (#133): tools/package_linux.sh builds the .deb and the .tar.gz exactly as release.yml
   # does. The .tar.gz is checked first, with no package installed (test_package with CMAKE_PREFIX_PATH, and Qt Designer
@@ -43,6 +45,7 @@ jobs:
   deb:
     name: Linux packages (Ubuntu 24.04, .deb and .tar.gz)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository

@@ -11,22 +11,24 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# The least for every job; deploy-pages adds what GitHub Pages needs (#250)
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # timeout-minutes on every job (#250): twice the longest of the last 10 green runs on main, rounded up to 5 minutes,
+  # at least 10, instead of the 6-hour default (a hung GUI test). The measured durations are in the pull request.
   # ============================================================
   # 0. REUSE / SPDX Compliance Check
   # ============================================================
   reuse-compliance:
     name: REUSE Compliance Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -42,6 +44,7 @@ jobs:
   actionlint:
     name: actionlint (workflows)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     env:
@@ -79,6 +82,7 @@ jobs:
   build-linux:
     name: Linux (Ubuntu 24.04, GCC, Qt 6)
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -211,6 +215,7 @@ jobs:
   build-linux-qt62:
     name: Linux (Ubuntu 24.04, GCC, Qt 6.2.4)
     runs-on: ubuntu-24.04
+    timeout-minutes: 50
 
     steps:
       - name: Checkout repository
@@ -286,6 +291,7 @@ jobs:
   designer-plugin-qt-prefix:
     name: Designer plugin in Qt's prefix (aqt Qt 6.2.4)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       QT_QPA_PLATFORM: offscreen
 
@@ -364,6 +370,7 @@ jobs:
   build-windows:
     name: Windows (MSVC 2022, Qt 6)
     runs-on: windows-2022
+    timeout-minutes: 75
 
     steps:
       - name: Checkout repository
@@ -374,6 +381,7 @@ jobs:
         with:
           version: '6.6.3'
           arch: 'win64_msvc2019_64'
+          cache: true
 
       # Warnings are errors (#215): see the configure step of the Linux (Qt 6) job. The Designer plugin is built
       # with MSVC too (#245): CMakeLists.txt turns it off with only a message when Qt Designer is not found, so the
@@ -487,6 +495,7 @@ jobs:
   build-macos:
     name: macOS (AppleClang, Qt 6)
     runs-on: macos-15
+    timeout-minutes: 80
 
     steps:
       - name: Checkout repository
@@ -549,6 +558,11 @@ jobs:
     needs: build-linux
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
