@@ -144,6 +144,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Fixed
+- **`IndustrialKnob`, `RadialGauge`, `LinearGauge`: `setPrecision()` with a negative value at precision 0 changes
+  nothing** (#204): the value was compared before it was clamped to 0, so the call emitted `appearanceChanged()` and
+  asked the layout for a new minimum. See [IndustrialKnob](docs/widgets.md#industrialknob).
 - **Line ends of the repository** (#249): `.gitattributes` stores text files with LF (`* text=auto`) and keeps LF in
   the checkout of `*.sh`, `*.py`, `*.cmake` and `CMakeLists.txt`, so a Windows checkout with `core.autocrlf=true` no
   longer breaks the scripts; images and fonts are `binary`. See [.gitattributes](.gitattributes).

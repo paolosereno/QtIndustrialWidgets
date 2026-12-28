@@ -152,8 +152,9 @@ void LinearGauge::setRange(double min, double max)
 
 void LinearGauge::setPrecision(int precision)
 {
+    precision = std::max(0, precision); // #204: clamped first, so a call that leaves it as it is changes nothing
     if (d_ptr->m_precision == precision) return;
-    d_ptr->m_precision = std::max(0, precision);
+    d_ptr->m_precision = precision;
     invalidateCache();
     Q_EMIT appearanceChanged();
     update();
