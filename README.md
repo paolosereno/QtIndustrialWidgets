@@ -186,6 +186,10 @@ API reference and guides on GitHub Pages: <https://paolosereno.github.io/QtIndus
 - **[StripChart](docs/strip_chart.md)** and **[AnalysisChart](docs/analysis_chart.md)**: guides of the two charts.
 - **[Benchmark Report](docs/benchmarks.md)** and **[Documentation images](docs/gallery_images.md)**.
 
+The API is what the headers in `include/QtIndustrialWidgets/` declare in `namespace QtIndustrialWidgets`, except the
+namespace `QtIndustrialWidgets::internal`: the classes it names (the `friend` test hooks `…TestAccess` and the
+accessible interfaces `…Accessible`) are not installed and may change or disappear in any release.
+
 To build the documentation locally (needs Doxygen; Graphviz is optional): `cmake --build build --target qiw_docs`,
 output
 in `build/docs/html/index.html`. Without a CMake build, from the project root:
