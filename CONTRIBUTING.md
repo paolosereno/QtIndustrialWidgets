@@ -27,6 +27,10 @@ has to show.
 - **No public API change** (additions, removals, signature or semantic changes) without the maintainer's approval.
   Public headers must stay ABI-stable within a major version: no data members in public headers (d-pointer pattern),
   and symbols exported only through `QTINDUSTRIALWIDGETS_EXPORT`.
+- **The `internal` namespace is not API.** The public headers declare `friend class internal::…TestAccess` (the test
+  hooks) and `friend class internal::…Accessible` (the accessible interfaces of the controls). These classes are defined
+  in `src/internal/`, are not installed and may change or disappear in any release. A class of that name defined
+  outside the library reaches the private members of the widget: it is not supported (#204).
 
 ## Build and test
 

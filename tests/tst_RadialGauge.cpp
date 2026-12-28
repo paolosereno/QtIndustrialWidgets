@@ -7,6 +7,7 @@
 
 #include "ScaleLabelCases.h"
 #include "FontTestUtils.h"
+#include "PrecisionTestUtils.h"
 #include "FontDpiTestUtils.h"
 #include "ScreenChangeTestUtils.h"
 #include "LabelInkTestUtils.h"
@@ -478,6 +479,7 @@ private Q_SLOTS:
     void rangeAndClamping();
     void invalidRangeIgnored();
     void signalEmission();
+    void negativePrecisionAtZeroChangesNothing();
     void noDuplicateSignal();
     void thresholdZones();
     void renderOffscreen();
@@ -584,6 +586,12 @@ void tst_RadialGauge::signalEmission()
 
     QCOMPARE(valueSpy.count(), 1);
     QCOMPARE(valueSpy.takeFirst().at(0).toDouble(), 45.0);
+}
+
+// #204 item 1: the precision is clamped to 0 before the comparison, so setPrecision(-1) at precision 0 is no change
+void tst_RadialGauge::negativePrecisionAtZeroChangesNothing()
+{
+    PrecisionTest::checkNegativePrecisionAtZero<RadialGauge>(true);
 }
 
 void tst_RadialGauge::noDuplicateSignal()

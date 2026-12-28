@@ -179,8 +179,9 @@ void RadialGauge::setRange(double min, double max)
 
 void RadialGauge::setPrecision(int precision)
 {
+    precision = std::max(0, precision); // #204: clamped first, so a call that leaves it as it is changes nothing
     if (d_ptr->m_precision == precision) return;
-    d_ptr->m_precision = std::max(0, precision);
+    d_ptr->m_precision = precision;
     invalidateCache();
     d_ptr->minimumSizeChanged(this);
     Q_EMIT appearanceChanged();

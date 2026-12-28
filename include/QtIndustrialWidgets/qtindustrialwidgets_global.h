@@ -35,3 +35,12 @@
 
 namespace QtIndustrialWidgets {}
 namespace qiw = QtIndustrialWidgets;
+
+/**
+ * \namespace QtIndustrialWidgets::internal
+ * \brief Not API: implementation details of the library.
+ *
+ * The public headers name classes of this namespace as \c friend: the test hooks (\c …TestAccess) and the accessible
+ * interfaces of the controls (\c …Accessible). They are defined in the sources of the library, are not installed, and
+ * may change or disappear in any release. A class of that name defined outside the library is not supported.
+ */

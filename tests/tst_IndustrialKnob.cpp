@@ -9,6 +9,7 @@
 #include "ActionTestUtils.h"
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
+#include "PrecisionTestUtils.h"
 #include "LabelInkTestUtils.h"
 #include "SkipTestUtils.h"
 #include "TextMetricsTestUtils.h"
@@ -1000,6 +1001,7 @@ private Q_SLOTS:
     void modes();
     void keyboardInteraction();
     void signalEmission();
+    void negativePrecisionAtZeroChangesNothing();
     void renderOffscreen();
     void extremeResizeNoCrash();
     void nanAndInfinityResilience();
@@ -1187,6 +1189,12 @@ void tst_IndustrialKnob::signalEmission()
     // Duplicate value
     knob.setValue(30.0);
     QCOMPARE(spy.count(), 1);
+}
+
+// #204 item 1: the precision is clamped to 0 before the comparison, so setPrecision(-1) at precision 0 is no change
+void tst_IndustrialKnob::negativePrecisionAtZeroChangesNothing()
+{
+    PrecisionTest::checkNegativePrecisionAtZero<IndustrialKnob>(true);
 }
 
 void tst_IndustrialKnob::renderOffscreen()

@@ -1501,7 +1501,7 @@ void StripChart::paintEvent(QPaintEvent *)
             }
         }
     } else {
-        // SampleIndex Mode (Legacy compatibility)
+        // SampleIndex mode (the default)
         if (d_ptr->recordDiagnostics) {
             quint64 maxTotal = 0;
             size_t maxCount = 0;

@@ -9,6 +9,7 @@
 #include "ScaleLabelCases.h"
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
+#include "PrecisionTestUtils.h"
 #include "HatchTestUtils.h"
 #include "ReadoutTestUtils.h"
 #include "ScreenChangeTestUtils.h"
@@ -61,6 +62,7 @@ private Q_SLOTS:
     void orientationSwitching();
     void thermometerMode();
     void signalEmission();
+    void negativePrecisionAtZeroChangesNothing();
     void renderOffscreen();
     void extremeResizeNoCrash();
     void nanAndInfinityResilience();
@@ -558,6 +560,13 @@ void tst_LinearGauge::signalEmission()
     // Duplicate value
     gauge.setValue(35.0);
     QCOMPARE(spy.count(), 1);
+}
+
+// #204 item 1: the precision is clamped to 0 before the comparison, so setPrecision(-1) at precision 0 is no change
+// (LinearGauge does not ask the layout for a new minimum on a precision change; not checked here)
+void tst_LinearGauge::negativePrecisionAtZeroChangesNothing()
+{
+    PrecisionTest::checkNegativePrecisionAtZero<LinearGauge>(false);
 }
 
 void tst_LinearGauge::renderOffscreen()

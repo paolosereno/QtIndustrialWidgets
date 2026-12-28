@@ -57,6 +57,8 @@ Behaviour changes that can reach code using the library. The entries below give 
   directory keeps them in its cache until they are removed. A project that adds the library with `FetchContent` or
   `add_subdirectory()` no longer builds its tests, examples, docs and plugin: drop the `set(BUILD_… OFF …)` lines. See
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
+- **`LedIndicator.h` no longer includes `<QTimer>`** (#204): include `<QTimer>` yourself if you relied on
+  `LedIndicator.h` for it. See [LedIndicator](docs/widgets.md#ledindicator).
 
 ### Added
 - **Example `WaveformGenerator`**: sine, triangle or square wave in a `StripChart`, selected with an
@@ -73,6 +75,8 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **`LedIndicator.h` no longer includes `<QtCore/QTimer>`** (#204): the header does not use it; the source includes
+  it. Code that used `QTimer` through this header must include it. See [LedIndicator](docs/widgets.md#ledindicator).
 - **CI workflows** (#250): permissions per job (`pages` and `id-token` only for `deploy-pages`, `contents: write` only
   for `publish-release`), `timeout-minutes` on every job, the REUSE check on `ubuntu-24.04`, and the Qt of the Windows
   jobs cached. See [.github/workflows](.github/workflows).
@@ -144,6 +148,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Fixed
+- **`IndustrialKnob`, `RadialGauge`, `LinearGauge`: `setPrecision()` with a negative value at precision 0 changes
+  nothing** (#204): the value was compared before it was clamped to 0, so the call emitted `appearanceChanged()` and
+  asked the layout for a new minimum. See [IndustrialKnob](docs/widgets.md#industrialknob).
 - **Line ends of the repository** (#249): `.gitattributes` stores text files with LF (`* text=auto`) and keeps LF in
   the checkout of `*.sh`, `*.py`, `*.cmake` and `CMakeLists.txt`, so a Windows checkout with `core.autocrlf=true` no
   longer breaks the scripts; images and fonts are `binary`. See [.gitattributes](.gitattributes).
