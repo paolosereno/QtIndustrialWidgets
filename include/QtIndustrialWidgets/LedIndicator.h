@@ -10,7 +10,6 @@
 #include <QtWidgets/QWidget>
 #include <memory>
 #include <QtGui/QColor>
-#include <QtCore/QTimer>
 
 namespace QtIndustrialWidgets {
 
