@@ -787,6 +787,7 @@ void IndustrialKnob::setRange(double min, double max)
 
     const double lowBefore = d_ptr->limitLow();
     const double highBefore = d_ptr->limitHigh();
+    const double valueBefore = d_ptr->m_value;
     d_ptr->m_minimum = min;
     d_ptr->m_maximum = max;
     d_ptr->m_value = std::clamp(d_ptr->m_value, d_ptr->m_minimum, d_ptr->m_maximum);
@@ -803,7 +804,9 @@ void IndustrialKnob::setRange(double min, double max)
     if (d_ptr->limitLow() != lowBefore || d_ptr->limitHigh() != highBefore) {
         Q_EMIT valueLimitsChanged(d_ptr->limitLow(), d_ptr->limitHigh());
     }
-    Q_EMIT valueChanged(d_ptr->m_value);
+    if (d_ptr->m_value != valueBefore) {
+        Q_EMIT valueChanged(d_ptr->m_value); // #204: only when the range clamps the value
+    }
     d_ptr->notifyValue(this); // #183: the value, or the range around it, changed
     update();
 }
