@@ -57,8 +57,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   directory keeps them in its cache until they are removed. A project that adds the library with `FetchContent` or
   `add_subdirectory()` no longer builds its tests, examples, docs and plugin: drop the `set(BUILD_… OFF …)` lines. See
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
-- **`IndustrialKnob::setRange()` no longer emits `valueChanged()` when the value stays the same** (#204): connect to
-  `rangeChanged()` to react to a range change. See [Controls](docs/widgets.md#controls).
+- **`IndustrialKnob::setRange()` and `LinearGauge::setRange()` no longer emit `valueChanged()` when the value stays the
+  same** (#204): connect to `rangeChanged()` to react to a range change. See [Controls](docs/widgets.md#controls) and
+  [LinearGauge](docs/widgets.md#lineargauge).
 - **`LedIndicator.h` no longer includes `<QTimer>`** (#204): include `<QTimer>` yourself if you relied on
   `LedIndicator.h` for it. See [LedIndicator](docs/widgets.md#ledindicator).
 
@@ -77,9 +78,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
-- **`IndustrialKnob::setRange()` emits `valueChanged()` only when the range clamps the value** (#204), as
-  `IndustrialSlider::setRange()` does with `setpointChanged()`; it emitted it at every range change. See
-  [Controls](docs/widgets.md#controls).
+- **`IndustrialKnob::setRange()` and `LinearGauge::setRange()` emit `valueChanged()` only when the value changes**
+  (#204), as `IndustrialSlider::setRange()` does with `setpointChanged()` and `CircularBargraph`, `TankDisplay` with
+  `valueChanged()`; they emitted it at every range change. See [Controls](docs/widgets.md#controls) and
+  [LinearGauge](docs/widgets.md#lineargauge).
 - **`LedIndicator.h` no longer includes `<QtCore/QTimer>`** (#204): the header does not use it; the source includes
   it. Code that used `QTimer` through this header must include it. See [LedIndicator](docs/widgets.md#ledindicator).
 - **CI workflows** (#250): permissions per job (`pages` and `id-token` only for `deploy-pages`, `contents: write` only

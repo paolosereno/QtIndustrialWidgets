@@ -143,7 +143,9 @@ void LinearGauge::setRange(double min, double max)
 
     invalidateCache();
     Q_EMIT rangeChanged(d_ptr->m_minimum, d_ptr->m_maximum);
-    Q_EMIT valueChanged(d_ptr->m_value);
+    if (changes.value) {
+        Q_EMIT valueChanged(d_ptr->m_value); // #204: only when the value shown changes
+    }
     if (changes.state) {
         Q_EMIT valueStateChanged(d_ptr->m_valueState);
     }
