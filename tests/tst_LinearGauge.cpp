@@ -62,6 +62,7 @@ private Q_SLOTS:
     void orientationSwitching();
     void thermometerMode();
     void signalEmission();
+    void setRangeEmitsValueChangedOnlyWhenTheValueChanges();
     void negativePrecisionAtZeroChangesNothing();
     void renderOffscreen();
     void extremeResizeNoCrash();
@@ -560,6 +561,33 @@ void tst_LinearGauge::signalEmission()
     // Duplicate value
     gauge.setValue(35.0);
     QCOMPARE(spy.count(), 1);
+}
+
+// #204: setRange() emits valueChanged() only when the value shown changes, as CircularBargraph and TankDisplay do; a
+// range that keeps it emits rangeChanged() alone
+void tst_LinearGauge::setRangeEmitsValueChangedOnlyWhenTheValueChanges()
+{
+    LinearGauge gauge;
+    gauge.setRange(0.0, 100.0);
+    gauge.setValue(50.0);
+    QSignalSpy changed(&gauge, &LinearGauge::valueChanged);
+    QSignalSpy ranges(&gauge, &LinearGauge::rangeChanged);
+
+    gauge.setRange(0.0, 200.0);
+    QCOMPARE(gauge.value(), 50.0);
+    QCOMPARE(ranges.count(), 1);
+    QCOMPARE(changed.count(), 0);
+
+    gauge.setRange(0.0, 40.0); // The input 50 is shown at 40
+    QCOMPARE(gauge.value(), 40.0);
+    QCOMPARE(ranges.count(), 2);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.last().at(0).toDouble(), 40.0);
+
+    gauge.setRange(0.0, 200.0); // And at 50 again
+    QCOMPARE(gauge.value(), 50.0);
+    QCOMPARE(changed.count(), 2);
+    QCOMPARE(changed.last().at(0).toDouble(), 50.0);
 }
 
 // #204 item 1: the precision is clamped to 0 before the comparison, so setPrecision(-1) at precision 0 is no change

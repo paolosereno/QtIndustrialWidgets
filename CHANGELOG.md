@@ -57,6 +57,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   directory keeps them in its cache until they are removed. A project that adds the library with `FetchContent` or
   `add_subdirectory()` no longer builds its tests, examples, docs and plugin: drop the `set(BUILD_… OFF …)` lines. See
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
+- **`IndustrialKnob::setRange()` and `LinearGauge::setRange()` no longer emit `valueChanged()` when the value stays the
+  same** (#204): connect to `rangeChanged()` to react to a range change. See [Controls](docs/widgets.md#controls) and
+  [LinearGauge](docs/widgets.md#lineargauge).
 - **`LedIndicator.h` no longer includes `<QTimer>`** (#204): include `<QTimer>` yourself if you relied on
   `LedIndicator.h` for it. See [LedIndicator](docs/widgets.md#ledindicator).
 
@@ -75,6 +78,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **`IndustrialKnob::setRange()` and `LinearGauge::setRange()` emit `valueChanged()` only when the value changes**
+  (#204), as `IndustrialSlider::setRange()` does with `setpointChanged()` and `CircularBargraph`, `TankDisplay` with
+  `valueChanged()`; they emitted it at every range change. See [Controls](docs/widgets.md#controls) and
+  [LinearGauge](docs/widgets.md#lineargauge).
 - **`LedIndicator.h` no longer includes `<QtCore/QTimer>`** (#204): the header does not use it; the source includes
   it. Code that used `QTimer` through this header must include it. See [LedIndicator](docs/widgets.md#ledindicator).
 - **CI workflows** (#250): permissions per job (`pages` and `id-token` only for `deploy-pages`, `contents: write` only
@@ -148,6 +155,11 @@ Behaviour changes that can reach code using the library. The entries below give 
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Fixed
+- **`LevelMeter::setRange()` with the range in force changes nothing** (#204): it emitted `rangeChanged()` and
+  `appearanceChanged()`, repainted and asked the layout for a new size. See [LevelMeter](docs/widgets.md#levelmeter).
+- **`IndustrialKnob`: `setMode()` and `setDiscreteSteps()` during a drag** (#204): they snap the value to a step, and the
+  drag now goes on from that step, as after `setRange()` (#241); it went on from the angle of the value before the snap,
+  so the value could jump by a step the operator did not turn. See [IndustrialKnob](docs/widgets.md#industrialknob).
 - **`IndustrialKnob`, `RadialGauge`, `LinearGauge`: `setPrecision()` with a negative value at precision 0 changes
   nothing** (#204): the value was compared before it was clamped to 0, so the call emitted `appearanceChanged()` and
   asked the layout for a new minimum. See [IndustrialKnob](docs/widgets.md#industrialknob).

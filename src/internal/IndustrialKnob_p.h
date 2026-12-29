@@ -185,6 +185,15 @@ public:
     static constexpr int minimumHeightOf(int width) { return (width * 9 + 7) / 8; }
 
     double angleOf(double value) const;
+    // #241, #204: a configuration change moved the value during a drag (setRange(), setMode(), setDiscreteSteps()):
+    // the drag goes on from the value, as it is now. The angle of the drag becomes that of the value, and the next move
+    // adds the pointer's turn from its last position
+    void reanchorDrag()
+    {
+        if (m_isDragging) {
+            m_dragAngle = angleOf(m_value) - m_startAngle;
+        }
+    }
     double valueAtScaleAngle(double angle) const;
     int tickCount() const;
     // Texts of the labels of the ticks 0 to tickCount(), with the decimals of the whole scale (#208); each label

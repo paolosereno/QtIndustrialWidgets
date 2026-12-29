@@ -338,6 +338,7 @@ void LevelMeter::setChannelCount(int count)
 void LevelMeter::setRange(double min, double max)
 {
     if (!std::isfinite(min) || !std::isfinite(max) || min >= max) return;
+    if (min == d_ptr->m_minimum && max == d_ptr->m_maximum) return; // #204: the range in force changes nothing
     d_ptr->m_minimum = min;
     d_ptr->m_maximum = max;
 

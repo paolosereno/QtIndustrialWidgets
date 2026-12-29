@@ -1018,6 +1018,8 @@ private Q_SLOTS:
     void heldValueAtTheEndOfTheAction();
     void latestHeldValueWinsAndNaNKeepsIt();
     void setRangeDuringADragClampsAndTheDragGoesOn();
+    void setModeDuringADragGoesOnFromTheSnappedValue();
+    void setDiscreteStepsDuringADragGoesOnFromTheSnappedValue();
     void heldValueIsClampedWhenApplied();
     void heldValueSendsNoAccessibilityEventUntilApplied();
     void operatorActiveSignalsInOrder();
@@ -1031,6 +1033,7 @@ private Q_SLOTS:
     void keyAtTheEndDoesNotCommit();
     void pageHomeAndEndKeysCommit();
     void setValueAndSetRangeNeverCommit();
+    void setRangeEmitsValueChangedOnlyWhenTheValueChanges();
     void focusOutOrHideEndsTheAction_data();
     void focusOutOrHideEndsTheAction();
     void pageStepFollowsStepUntilSet();
@@ -1815,6 +1818,28 @@ void tst_IndustrialKnob::setValueAndSetRangeNeverCommit()
     QCOMPARE(knob.value(), 50.0);
     QVERIFY(changed.count() >= 2);
     QCOMPARE(committed.count(), 0);
+}
+
+// #204 item 9: setRange() emits valueChanged() only when the range clamps the value, as IndustrialSlider does with
+// setpointChanged(); a range that keeps the value emits rangeChanged() alone
+void tst_IndustrialKnob::setRangeEmitsValueChangedOnlyWhenTheValueChanges()
+{
+    IndustrialKnob knob;
+    knob.setRange(0.0, 100.0);
+    knob.setValue(50.0);
+    QSignalSpy changed(&knob, &IndustrialKnob::valueChanged);
+    QSignalSpy ranges(&knob, &IndustrialKnob::rangeChanged);
+
+    knob.setRange(0.0, 200.0);
+    QCOMPARE(knob.value(), 50.0);
+    QCOMPARE(ranges.count(), 1);
+    QCOMPARE(changed.count(), 0);
+
+    knob.setRange(0.0, 40.0);
+    QCOMPARE(knob.value(), 40.0);
+    QCOMPARE(ranges.count(), 2);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.last().at(0).toDouble(), 40.0);
 }
 
 void tst_IndustrialKnob::focusOutOrHideEndsTheAction_data()
@@ -5021,6 +5046,59 @@ void tst_IndustrialKnob::setRangeDuringADragClampsAndTheDragGoesOn()
     QVERIFY(reference.knob.value() < 55.0);
     QVERIFY2(k.knob.value() == reference.knob.value(),
              qPrintable(QStringLiteral("%1, reference %2").arg(k.knob.value(), 0, 'g', 17).arg(reference.knob.value(), 0, 'g', 17)));
+}
+
+// #204 item 10: the drag goes on from \a k's value after a configuration change in the middle of it. \a k has been
+// dragged to \a lastAngle; the reference is a knob configured by \a configure, at the value \a k shows, pressed at
+// \a lastAngle. Both move to \a nextAngle and must reach the same value
+static void compareWithAReferenceDrag(ActionKnob &k, const std::function<void(IndustrialKnob &)> &configure,
+                                      double lastAngle, double nextAngle)
+{
+    const double shown = k.knob.value();
+    k.move(nextAngle);
+    ActionKnob reference;
+    QVERIFY(reference.show());
+    configure(reference.knob);
+    reference.knob.setValue(shown);
+    QCOMPARE(reference.knob.value(), shown);
+    reference.press(lastAngle);
+    reference.move(nextAngle);
+    QVERIFY2(k.knob.value() == reference.knob.value(),
+             qPrintable(QStringLiteral("from %1: %2, reference %3").arg(shown).arg(k.knob.value(), 0, 'g', 17)
+                            .arg(reference.knob.value(), 0, 'g', 17)));
+}
+
+// #204 item 10: setMode() during a drag snaps the value to a step, and the drag goes on from that step, as after
+// setRange() (#241). Before, the next move went on from the angle of the value before the snap: from 61.1, snapped
+// to 50, a further 10 degrees gave 75 instead of staying on 50
+void tst_IndustrialKnob::setModeDuringADragGoesOnFromTheSnappedValue()
+{
+    ActionKnob k;
+    QVERIFY(k.show());
+    k.press(0.0);
+    k.move(30.0);
+    QVERIFY(k.knob.value() > 60.0 && k.knob.value() < 62.5);
+    k.knob.setMode(IndustrialKnob::KnobMode::Discrete); // 5 steps: 0, 25, 50, 75, 100
+    QCOMPARE(k.knob.value(), 50.0);
+    compareWithAReferenceDrag(k, [](IndustrialKnob &r) { r.setMode(IndustrialKnob::KnobMode::Discrete); }, 30.0, 40.0);
+}
+
+// #204 item 10: setDiscreteSteps() during a drag in Discrete mode snaps the value to the new steps, and the drag goes
+// on from there. Before, from 75 snapped to 100 by 3 steps, turning back 10 degrees gave 50 instead of staying on 100
+void tst_IndustrialKnob::setDiscreteStepsDuringADragGoesOnFromTheSnappedValue()
+{
+    ActionKnob k;
+    QVERIFY(k.show());
+    k.knob.setMode(IndustrialKnob::KnobMode::Discrete); // 5 steps: 0, 25, 50, 75, 100
+    k.press(0.0);
+    k.move(45.0);
+    QCOMPARE(k.knob.value(), 75.0);
+    k.knob.setDiscreteSteps(3); // 0, 50, 100
+    QCOMPARE(k.knob.value(), 100.0);
+    compareWithAReferenceDrag(k, [](IndustrialKnob &r) {
+        r.setMode(IndustrialKnob::KnobMode::Discrete);
+        r.setDiscreteSteps(3);
+    }, 45.0, 35.0);
 }
 
 // #241: a held value is clamped to the range in force when it is applied, not when it arrives
