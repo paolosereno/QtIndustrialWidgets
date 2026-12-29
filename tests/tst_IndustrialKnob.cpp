@@ -1031,6 +1031,7 @@ private Q_SLOTS:
     void keyAtTheEndDoesNotCommit();
     void pageHomeAndEndKeysCommit();
     void setValueAndSetRangeNeverCommit();
+    void setRangeEmitsValueChangedOnlyWhenTheValueChanges();
     void focusOutOrHideEndsTheAction_data();
     void focusOutOrHideEndsTheAction();
     void pageStepFollowsStepUntilSet();
@@ -1815,6 +1816,28 @@ void tst_IndustrialKnob::setValueAndSetRangeNeverCommit()
     QCOMPARE(knob.value(), 50.0);
     QVERIFY(changed.count() >= 2);
     QCOMPARE(committed.count(), 0);
+}
+
+// #204 item 9: setRange() emits valueChanged() only when the range clamps the value, as IndustrialSlider does with
+// setpointChanged(); a range that keeps the value emits rangeChanged() alone
+void tst_IndustrialKnob::setRangeEmitsValueChangedOnlyWhenTheValueChanges()
+{
+    IndustrialKnob knob;
+    knob.setRange(0.0, 100.0);
+    knob.setValue(50.0);
+    QSignalSpy changed(&knob, &IndustrialKnob::valueChanged);
+    QSignalSpy ranges(&knob, &IndustrialKnob::rangeChanged);
+
+    knob.setRange(0.0, 200.0);
+    QCOMPARE(knob.value(), 50.0);
+    QCOMPARE(ranges.count(), 1);
+    QCOMPARE(changed.count(), 0);
+
+    knob.setRange(0.0, 40.0);
+    QCOMPARE(knob.value(), 40.0);
+    QCOMPARE(ranges.count(), 2);
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(changed.last().at(0).toDouble(), 40.0);
 }
 
 void tst_IndustrialKnob::focusOutOrHideEndsTheAction_data()
