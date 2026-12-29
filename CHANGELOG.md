@@ -153,6 +153,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   [Getting started](docs/getting_started.md#method-1-fetchcontent).
 
 ### Fixed
+- **`IndustrialKnob`: `setMode()` and `setDiscreteSteps()` during a drag** (#204): they snap the value to a step, and the
+  drag now goes on from that step, as after `setRange()` (#241); it went on from the angle of the value before the snap,
+  so the value could jump by a step the operator did not turn. See [IndustrialKnob](docs/widgets.md#industrialknob).
 - **`IndustrialKnob`, `RadialGauge`, `LinearGauge`: `setPrecision()` with a negative value at precision 0 changes
   nothing** (#204): the value was compared before it was clamped to 0, so the call emitted `appearanceChanged()` and
   asked the layout for a new minimum. See [IndustrialKnob](docs/widgets.md#industrialknob).

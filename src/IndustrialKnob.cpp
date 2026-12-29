@@ -791,11 +791,7 @@ void IndustrialKnob::setRange(double min, double max)
     d_ptr->m_minimum = min;
     d_ptr->m_maximum = max;
     d_ptr->m_value = std::clamp(d_ptr->m_value, d_ptr->m_minimum, d_ptr->m_maximum);
-    if (d_ptr->m_isDragging) {
-        // #241: a drag running goes on from the value, clamped, on the new scale: the angle of the drag is that of the
-        // value now, and the next move adds the pointer's turn from its last position
-        d_ptr->m_dragAngle = d_ptr->angleOf(d_ptr->m_value) - d_ptr->m_startAngle;
-    }
+    d_ptr->reanchorDrag(); // #241: a drag running goes on from the value, clamped, on the new scale
 
     invalidateCache();
     d_ptr->minimumSizeChanged(this);
@@ -907,6 +903,7 @@ void IndustrialKnob::setMode(KnobMode mode)
     invalidateCache();
     d_ptr->minimumSizeChanged(this);
     d_ptr->applyValue(this, d_ptr->m_value); // Re-clamp if discrete; a configuration change, applied at once (#241)
+    d_ptr->reanchorDrag();                   // #204: a drag running goes on from the value snapped to a step
     Q_EMIT modeChanged(d_ptr->m_mode);
     Q_EMIT appearanceChanged();
     update();
@@ -921,6 +918,7 @@ void IndustrialKnob::setDiscreteSteps(int steps)
     d_ptr->minimumSizeChanged(this);
     if (d_ptr->m_mode == KnobMode::Discrete) {
         d_ptr->applyValue(this, d_ptr->m_value);
+        d_ptr->reanchorDrag(); // #204: a drag running goes on from the value snapped to the new steps
     }
     Q_EMIT appearanceChanged();
     update();
