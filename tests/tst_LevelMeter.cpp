@@ -13,6 +13,7 @@
 #include <QtGui/QImage>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
+#include <QtWidgets/QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +29,21 @@ using HatchTest::hatchError;
 using HatchTest::isHatchPixel;
 
 namespace {
+
+// The events of one type that reach the object it filters
+struct EventCount : QObject {
+    explicit EventCount(QEvent::Type t)
+        : type(t)
+    {
+    }
+    QEvent::Type type;
+    int count{0};
+    bool eventFilter(QObject *, QEvent *event) override
+    {
+        count += event->type() == type ? 1 : 0;
+        return false;
+    }
+};
 
 // #40: a meter whose zone colour paints only the scale ticks and labels: continuous mode, value at
 // the minimum (no fill), no peak marker, thresholds above the range, no title, unit or channel labels
@@ -430,6 +446,7 @@ private Q_SLOTS:
     void peakStaysHiddenWhileInvalid();
     void nanNeverSignalsOverload();
     void rangeChangeReclassifiesTheLastInput();
+    void identicalRangeChangesNothing();
     void valueStateAndRawValue();
     void valueStateSignalOrder();
     void valueStatePerChannel();
@@ -1224,6 +1241,48 @@ void tst_LevelMeter::rangeChangeReclassifiesTheLastInput()
     m.setValue(0, kNaN);
     m.setRange(-10.0, 10.0);
     QVERIFY(std::isnan(m.value(0)));
+}
+
+// #204: setRange() with the range in force changes nothing: no signal, no repaint and no layout request. A range that
+// differs does all three (the check that they are seen)
+void tst_LevelMeter::identicalRangeChangesNothing()
+{
+    QWidget parent;
+    auto *layout = new QVBoxLayout(&parent);
+    auto *meter = new LevelMeter(&parent);
+    layout->addWidget(meter);
+    meter->setRange(-60.0, 6.0);
+    meter->setValue(0, -12.0);
+    parent.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&parent));
+    QCoreApplication::sendPostedEvents();
+
+    EventCount requests(QEvent::LayoutRequest);
+    EventCount paints(QEvent::Paint);
+    parent.installEventFilter(&requests);
+    meter->installEventFilter(&paints);
+    QSignalSpy ranges(meter, &LevelMeter::rangeChanged);
+    QSignalSpy appearance(meter, &LevelMeter::appearanceChanged);
+    QSignalSpy values(meter, &LevelMeter::valueChanged);
+    QSignalSpy states(meter, &LevelMeter::valueStateChanged);
+
+    meter->setRange(-60.0, 6.0);
+    QCoreApplication::sendPostedEvents();
+    QCOMPARE(ranges.count(), 0);
+    QCOMPARE(appearance.count(), 0);
+    QCOMPARE(values.count(), 0);
+    QCOMPARE(states.count(), 0);
+    QCOMPARE(requests.count, 0);
+    QCOMPARE(paints.count, 0);
+
+    meter->setRange(-60.0, 12.0);
+    QCoreApplication::sendPostedEvents();
+    QCOMPARE(ranges.count(), 1);
+    QCOMPARE(appearance.count(), 1);
+    QVERIFY(requests.count > 0);
+    QVERIFY(paints.count > 0);
+    parent.removeEventFilter(&requests);
+    meter->removeEventFilter(&paints);
 }
 
 void tst_LevelMeter::valueStateAndRawValue()
