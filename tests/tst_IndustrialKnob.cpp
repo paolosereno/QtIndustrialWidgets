@@ -6,6 +6,7 @@
 #include <QtIndustrialWidgets/IndustrialKnob.h>
 
 #include "ScaleLabelCases.h"
+#include "AccessibleEventLog.h"
 #include "ActionTestUtils.h"
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
@@ -405,40 +406,8 @@ struct ActionLog {
     QString take() { return std::exchange(lines, {}).join(QStringLiteral("; ")); }
 };
 
-class AccessibleEvents
-{
-public:
-    struct Event {
-        QAccessible::Event type;
-        QObject *object;
-        double value;      // ValueChanged
-        bool readOnly;     // StateChanged: the readOnly state changed
-    };
-
-    explicit AccessibleEvents(IndustrialKnob &knob)
-        : m_knob(knob)
-    {
-        internal::IndustrialKnobTestAccess::setAccessibleObserver(knob, [this](QAccessibleEvent *event) {
-            Event e{event->type(), event->object(), 0.0, false};
-            if (event->type() == QAccessible::ValueChanged) {
-                e.value = static_cast<QAccessibleValueChangeEvent *>(event)->value().toDouble();
-            } else if (event->type() == QAccessible::StateChanged) {
-                e.readOnly = static_cast<QAccessibleStateChangeEvent *>(event)->changedStates().readOnly;
-            }
-            m_events.push_back(e);
-        });
-    }
-    ~AccessibleEvents() { internal::IndustrialKnobTestAccess::setAccessibleObserver(m_knob, {}); }
-    AccessibleEvents(const AccessibleEvents &) = delete;
-    AccessibleEvents &operator=(const AccessibleEvents &) = delete;
-
-    // The events recorded since the last take()
-    QList<Event> take() { return std::exchange(m_events, {}); }
-
-private:
-    IndustrialKnob &m_knob;
-    QList<Event> m_events;
-};
+// The accessibility events of a knob, as text (AccessibleEventLog.h)
+using AccessibleEvents = AccessibleEventLog<internal::IndustrialKnobTestAccess, IndustrialKnob>;
 
 double lightness(QRgb p) { return (0.2126 * qRed(p) + 0.7152 * qGreen(p) + 0.0722 * qBlue(p)) / 255.0; }
 
@@ -4816,60 +4785,52 @@ void tst_IndustrialKnob::accessibleEventsFollowTheValue()
     const DrawnDial dial = drawnDialOf(*knob);
     QVERIFY(dial.radius > 20.0);
 
+    // Each event as text: "value 10" for a value change of the knob, with the value exact (AccessibleEventLog.h)
     AccessibleEvents events(*knob);
-    using Ev = AccessibleEvents::Event;
-    // The values of the events, which must all be value changes of the knob (-1 marks any other event)
-    const auto values = [knob](const QList<Ev> &list) {
-        QList<double> out;
-        for (const Ev &e : list) {
-            out.push_back(e.type == QAccessible::ValueChanged && e.object == knob ? e.value : -1.0);
-        }
-        return out;
+    const auto value = [](double v) {
+        return QStringLiteral("value ") + QString::number(v, 'g', QLocale::FloatingPointShortest);
     };
 
     knob->setValue(10.0);
-    QCOMPARE(values(events.take()), QList<double>{10.0});
+    QCOMPARE(events.flush(), value(10.0));
     knob->setValue(10.0);
-    QCOMPARE(values(events.take()), QList<double>{});
+    QCOMPARE(events.flush(), QString());
 
     QTest::keyClick(knob, Qt::Key_Up);
-    QCOMPARE(values(events.take()), QList<double>{11.0});
+    QCOMPARE(events.flush(), value(11.0));
     QTest::keyClick(knob, Qt::Key_Home);
-    QCOMPARE(values(events.take()), QList<double>{0.0});
+    QCOMPARE(events.flush(), value(0.0));
     QTest::keyClick(knob, Qt::Key_Home); // Already there
-    QCOMPARE(values(events.take()), QList<double>{});
+    QCOMPARE(events.flush(), QString());
 
     QVERIFY(sendWheel(*knob, 120));
-    QCOMPARE(values(events.take()), QList<double>{1.0});
+    QCOMPARE(events.flush(), value(1.0));
 
     knob->setValue(50.0);
-    events.take();
+    events.flush();
     sendMouse(*knob, QEvent::MouseButtonPress, dialPoint(dial, 0.0));
     sendMouse(*knob, QEvent::MouseMove, dialPoint(dial, 45.0));
     sendMouse(*knob, QEvent::MouseMove, dialPoint(dial, 90.0));
     sendMouse(*knob, QEvent::MouseButtonRelease, dialPoint(dial, 90.0));
-    const QList<double> dragged = values(events.take());
+    const QStringList dragged = events.flush().split(QStringLiteral("; "));
     QCOMPARE(dragged.size(), 2);
-    QCOMPARE(dragged.last(), knob->value());
+    QVERIFY2(dragged.first().startsWith(QStringLiteral("value ")), qPrintable(dragged.first()));
+    QCOMPARE(dragged.last(), value(knob->value()));
 
     QAccessible::queryAccessibleInterface(knob)->valueInterface()->setCurrentValue(40.0);
-    QCOMPARE(values(events.take()), QList<double>{40.0});
+    QCOMPARE(events.flush(), value(40.0));
 
     knob->setRange(0.0, 30.0); // Clamps the value
-    QCOMPARE(values(events.take()), QList<double>{30.0});
+    QCOMPARE(events.flush(), value(30.0));
     knob->setRange(0.0, 200.0); // Keeps the value; the range changed
-    QCOMPARE(values(events.take()), QList<double>{30.0});
+    QCOMPARE(events.flush(), value(30.0));
 
     knob->setReadOnly(true);
-    const QList<Ev> state = events.take();
-    QCOMPARE(state.size(), 1);
-    QCOMPARE(state.first().type, QAccessible::StateChanged);
-    QCOMPARE(state.first().object, static_cast<QObject *>(knob));
-    QVERIFY(state.first().readOnly);
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
     knob->setReadOnly(true);
-    QCOMPARE(events.take().size(), 0);
+    QCOMPARE(events.flush(), QString());
     knob->setReadOnly(false);
-    QCOMPARE(events.take().size(), 1);
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
 }
 
 // #241: setValue() from the application during a drag is held: the pointer stays where the operator has it, the
@@ -5110,12 +5071,9 @@ void tst_IndustrialKnob::heldValueSendsNoAccessibilityEventUntilApplied()
     AccessibleEvents events(k.knob);
     k.press(0.0);
     k.knob.setValue(20.0);
-    QCOMPARE(events.take().size(), 0);
+    QCOMPARE(events.flush(), QString());
     k.release(0.0);
-    const QList<AccessibleEvents::Event> applied = events.take();
-    QCOMPARE(applied.size(), 1);
-    QCOMPARE(applied.at(0).type, QAccessible::ValueChanged);
-    QCOMPARE(applied.at(0).value, 20.0);
+    QCOMPARE(events.flush(), QStringLiteral("value 20"));
 }
 
 

@@ -195,6 +195,9 @@ Behaviour changes that can reach code using the library. The entries below give 
 - **vcpkg port**: `portfile.cmake` carries the SHA512 of the `v2.8.1` tag archive (the hash exists only after the tag).
 
 ### Tests
+- **Shared test helpers for `IndustrialKnob` and `IndustrialSwitch`** (#204): the fake DPR of the knob tests is
+  `ScreenChange::FakeScreen`, and their accessibility recorders are `AccessibleEventLog`, which now also reports the
+  `checked` state, name changes and exact values. See [tests/AccessibleEventLog.h](tests/AccessibleEventLog.h).
 - **The library as a subproject** (#248): the CMake script test `subproject` configures a parent project with its own
   `docs` target that adds the library, checks that the options are off, the target prefixes, `-fPIC` on the internal
   sources, the old option names with their message and the top-level defaults, and builds a `RadialGauge` with it.
