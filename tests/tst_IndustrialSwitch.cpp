@@ -1266,8 +1266,10 @@ void tst_IndustrialSwitch::positionCountChangeNotifiesThePosition_data()
     QTest::newRow("3 to 2 at position 2") << 3 << 2 << 2 << 1 << QStringLiteral("position 1; toggled true")
                                           << QStringLiteral("checked");
     // The position stays, isChecked() changes: toggled() alone (#204, decision of the maintainer)
-    QTest::newRow("3 to 2 at position 1") << 3 << 1 << 2 << 1 << QStringLiteral("toggled true") << QStringLiteral("checked");
-    QTest::newRow("2 to 3 at position 1") << 2 << 1 << 3 << 1 << QStringLiteral("toggled false") << QStringLiteral("value 1");
+    QTest::newRow("3 to 2 at position 1") << 3 << 1 << 2 << 1 << QStringLiteral("toggled true")
+                                          << QStringLiteral("checked");
+    QTest::newRow("2 to 3 at position 1") << 2 << 1 << 3 << 1 << QStringLiteral("toggled false")
+                                          << QStringLiteral("value 1");
     // Neither the position nor isChecked() changes: nothing
     QTest::newRow("2 to 3 at position 0") << 2 << 0 << 3 << 0 << QString() << QString();
     QTest::newRow("3 to 2 at position 0") << 3 << 0 << 2 << 0 << QString() << QString();
