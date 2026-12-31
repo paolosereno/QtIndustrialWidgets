@@ -5,6 +5,7 @@
 #include <QtTest/QtTest>
 #include <QtIndustrialWidgets/IndustrialSwitch.h>
 
+#include "AccessibleEventLog.h"
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "internal/IndustrialSwitchLayout.h"
@@ -257,66 +258,9 @@ internal::SwitchLayout layoutOf(const IndustrialSwitch &sw)
     return internal::layoutSwitch(in);
 }
 
-// #183: the accessibility events a switch sends while the recorder lives, seen through the test hook: under
-// QT_QPA_PLATFORM=offscreen there is no accessibility backend, and Qt drops the events before any update handler
-class AccessibleEvents
-{
-public:
-    struct Event {
-        QAccessible::Event type;
-        QObject *object;
-        double value;   // ValueChanged
-        bool checked;   // StateChanged: the checked state changed
-        bool readOnly;  // StateChanged: the readOnly state changed
-    };
-
-    explicit AccessibleEvents(IndustrialSwitch &sw)
-        : m_switch(sw)
-    {
-        internal::IndustrialSwitchTestAccess::setAccessibleObserver(sw, [this](QAccessibleEvent *event) {
-            Event e{event->type(), event->object(), 0.0, false, false};
-            if (event->type() == QAccessible::ValueChanged) {
-                e.value = static_cast<QAccessibleValueChangeEvent *>(event)->value().toDouble();
-            } else if (event->type() == QAccessible::StateChanged) {
-                const QAccessible::State s = static_cast<QAccessibleStateChangeEvent *>(event)->changedStates();
-                e.checked = s.checked;
-                e.readOnly = s.readOnly;
-            }
-            m_events.push_back(e);
-        });
-    }
-    ~AccessibleEvents() { internal::IndustrialSwitchTestAccess::setAccessibleObserver(m_switch, {}); }
-    AccessibleEvents(const AccessibleEvents &) = delete;
-    AccessibleEvents &operator=(const AccessibleEvents &) = delete;
-
-    // The events recorded since the last take(), as text: "value 2", "checked", "readOnly", "name", or the type
-    QStringList take()
-    {
-        QStringList out;
-        for (const Event &e : std::exchange(m_events, {})) {
-            QString s;
-            if (e.object != &m_switch) {
-                s = QStringLiteral("other object");
-            } else if (e.type == QAccessible::ValueChanged) {
-                s = QStringLiteral("value %1").arg(e.value);
-            } else if (e.type == QAccessible::StateChanged) {
-                s = e.checked && !e.readOnly ? QStringLiteral("checked")
-                    : e.readOnly && !e.checked ? QStringLiteral("readOnly")
-                                               : QStringLiteral("state");
-            } else if (e.type == QAccessible::NameChanged) {
-                s = QStringLiteral("name");
-            } else {
-                s = QStringLiteral("event %1").arg(static_cast<int>(e.type));
-            }
-            out.push_back(s);
-        }
-        return out;
-    }
-
-private:
-    IndustrialSwitch &m_switch;
-    QList<Event> m_events;
-};
+// #183: the accessibility events of a switch, as text ("checked", "value 2", "readOnly", "name"), seen through the test
+// hook: under QT_QPA_PLATFORM=offscreen there is no accessibility backend (AccessibleEventLog.h)
+using AccessibleEvents = AccessibleEventLog<internal::IndustrialSwitchTestAccess, IndustrialSwitch>;
 
 // #183: a wheel step sent to \a sw; true if the switch took it
 bool sendWheel(IndustrialSwitch &sw, int delta)
@@ -1229,13 +1173,13 @@ void tst_IndustrialSwitch::accessibleNameFallsBackToTheTitle()
     AccessibleEvents events(sw);
     sw.setLabel(QStringLiteral("MAIN POWER"));
     QCOMPARE(iface->text(QAccessible::Name), QStringLiteral("MAIN POWER"));
-    QCOMPARE(events.take(), QStringList{QStringLiteral("name")});
+    QCOMPARE(events.flush(), QStringLiteral("name"));
     sw.setAccessibleName(QStringLiteral("Main power switch"));
     QCOMPARE(iface->text(QAccessible::Name), QStringLiteral("Main power switch"));
-    events.take();
+    events.flush();
     sw.setLabel(QStringLiteral("POWER")); // The name does not change
     QCOMPARE(iface->text(QAccessible::Name), QStringLiteral("Main power switch"));
-    QCOMPARE(events.take(), QStringList{});
+    QCOMPARE(events.flush(), QString());
 }
 
 void tst_IndustrialSwitch::accessibleClosedGuard_data()
@@ -1312,53 +1256,53 @@ void tst_IndustrialSwitch::accessibleEventsFollowThePosition()
     window.resize(120, 190);
     QVERIFY(focusOn(*sw));
     const auto change = [positions](int position) {
-        return positions == 2 ? QStringList{QStringLiteral("checked")} : QStringList{QStringLiteral("value %1").arg(position)};
+        return positions == 2 ? QStringLiteral("checked") : QStringLiteral("value %1").arg(position);
     };
 
     AccessibleEvents events(*sw);
     sw->setPosition(1);
-    QCOMPARE(events.take(), change(1));
+    QCOMPARE(events.flush(), change(1));
     sw->setPosition(1);
-    QCOMPARE(events.take(), QStringList{});
+    QCOMPARE(events.flush(), QString());
 
     QTest::keyClick(sw, Qt::Key_Down);
-    QCOMPARE(events.take(), change(0));
+    QCOMPARE(events.flush(), change(0));
     QTest::keyClick(sw, Qt::Key_Down); // Already at the start
-    QCOMPARE(events.take(), QStringList{});
+    QCOMPARE(events.flush(), QString());
     QTest::keyClick(sw, Qt::Key_Space);
-    QCOMPARE(events.take(), change(1));
+    QCOMPARE(events.flush(), change(1));
 
     QVERIFY(sendWheel(*sw, -120));
-    QCOMPARE(events.take(), change(0));
+    QCOMPARE(events.flush(), change(0));
 
     // A click on the upper part of the switch: ON with three positions, a toggle with two
     const QRectF s = layoutOf(*sw).switchRect;
     QTest::mouseClick(sw, Qt::LeftButton, Qt::NoModifier, QPointF(s.center().x(), s.top() + s.height() * 0.1).toPoint());
-    QCOMPARE(events.take(), change(positions - 1));
+    QCOMPARE(events.flush(), change(positions - 1));
 
     QAccessibleInterface *iface = QAccessible::queryAccessibleInterface(sw);
     if (positions == 2) {
         iface->actionInterface()->doAction(QAccessibleActionInterface::toggleAction());
-        QCOMPARE(events.take(), change(0));
+        QCOMPARE(events.flush(), change(0));
     } else {
         iface->actionInterface()->doAction(QAccessibleActionInterface::decreaseAction());
-        QCOMPARE(events.take(), change(1));
+        QCOMPARE(events.flush(), change(1));
         iface->valueInterface()->setCurrentValue(0);
-        QCOMPARE(events.take(), change(0));
+        QCOMPARE(events.flush(), change(0));
         iface->valueInterface()->setCurrentValue(0);
-        QCOMPARE(events.take(), QStringList{});
+        QCOMPARE(events.flush(), QString());
     }
 
     sw->setHasSafetyGuard(true); // Fitted closed: read-only
-    QCOMPARE(events.take(), QStringList{QStringLiteral("readOnly")});
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
     sw->setGuardOpen(true);
-    QCOMPARE(events.take(), QStringList{QStringLiteral("readOnly")});
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
     sw->setGuardOpen(true);
-    QCOMPARE(events.take(), QStringList{});
+    QCOMPARE(events.flush(), QString());
     sw->setGuardOpen(false);
-    QCOMPARE(events.take(), QStringList{QStringLiteral("readOnly")});
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
     sw->setHasSafetyGuard(false); // No guard: not read-only
-    QCOMPARE(events.take(), QStringList{QStringLiteral("readOnly")});
+    QCOMPARE(events.flush(), QStringLiteral("readOnly"));
 }
 
 void tst_IndustrialSwitch::disabledDrawsTheMarkOnADisc_data()

@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <functional>
+#include <optional>
 
 // #177: a visible widget whose window moves to a screen with another device pixel ratio or logical DPI, with one
 // screen in the test. The widget reads both from metric(), so overriding it stands for the new screen
@@ -28,7 +29,8 @@ class FakeScreen : public W
 public:
     using W::W;
     double fakeDpr{1.0};
-    int fakeDpi{96};
+    // The logical DPI; std::nullopt: that of the real screen, so that only the DPR changes (#204)
+    std::optional<int> fakeDpi{96};
 
 protected:
     int metric(QPaintDevice::PaintDeviceMetric metric) const override
@@ -46,7 +48,7 @@ protected:
 #endif
         case QPaintDevice::PdmDpiX:
         case QPaintDevice::PdmDpiY:
-            return fakeDpi;
+            return fakeDpi ? *fakeDpi : W::metric(metric);
         default:
             return W::metric(metric);
         }

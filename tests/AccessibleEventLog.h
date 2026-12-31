@@ -6,9 +6,12 @@
 
 // #183, part of #231: what a control sends to assistive technology, through the test hook of its *TestAccess
 // (offscreen Qt drops the events before any handler). Each event as one line: "value 40" for a value change of the
-// control, "readOnly" for a change of its read-only state, "other" for anything else. Used by the tests of
-// IndustrialSlider and ThumbwheelSwitch.
+// control (the shortest text that reads back as the same double), "checked" or "readOnly" for a change of its checked
+// or read-only state ("checked readOnly" for both), "name" for a change of its name, "other" for anything else, an
+// event of another object included. Used by the tests of IndustrialKnob, IndustrialSlider, IndustrialSwitch and
+// ThumbwheelSwitch (#204).
 
+#include <QtCore/QLocale>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
 #include <QtGui/QAccessible>
@@ -38,11 +41,22 @@ private:
             return QStringLiteral("other");
         }
         if (e->type() == QAccessible::ValueChanged) {
-            return QStringLiteral("value %1").arg(static_cast<QAccessibleValueChangeEvent *>(e)->value().toDouble());
+            const double value = static_cast<QAccessibleValueChangeEvent *>(e)->value().toDouble();
+            return QStringLiteral("value ") + QString::number(value, 'g', QLocale::FloatingPointShortest);
         }
-        if (e->type() == QAccessible::StateChanged
-            && static_cast<QAccessibleStateChangeEvent *>(e)->changedStates().readOnly) {
-            return QStringLiteral("readOnly");
+        if (e->type() == QAccessible::StateChanged) {
+            const QAccessible::State changed = static_cast<QAccessibleStateChangeEvent *>(e)->changedStates();
+            QStringList states;
+            if (changed.checked) {
+                states << QStringLiteral("checked");
+            }
+            if (changed.readOnly) {
+                states << QStringLiteral("readOnly");
+            }
+            return states.isEmpty() ? QStringLiteral("other") : states.join(QLatin1Char(' '));
+        }
+        if (e->type() == QAccessible::NameChanged) {
+            return QStringLiteral("name");
         }
         return QStringLiteral("other");
     }
