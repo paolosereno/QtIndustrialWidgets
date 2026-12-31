@@ -181,8 +181,12 @@ void IndustrialSwitch::setPositionCount(int count)
 {
     count = std::clamp(count, 2, 3);
     if (d_ptr->m_positionCount == count) return;
+    const bool checkedBefore = isChecked();
     d_ptr->m_positionCount = count;
-    if (d_ptr->m_position >= d_ptr->m_positionCount) {
+    const bool clamped = d_ptr->m_position >= d_ptr->m_positionCount;
+    if (clamped) {
+        // #204: the lever stops on the clamped position, also if it was moving to the position removed
+        d_ptr->m_switchAnim->stop();
         d_ptr->m_position = d_ptr->m_positionCount - 1;
         d_ptr->m_currentPos = static_cast<double>(d_ptr->m_position);
     }
@@ -190,6 +194,14 @@ void IndustrialSwitch::setPositionCount(int count)
     updateGeometry(); // sizeHint() depends on it with a guard and 3 positions (#44)
     Q_EMIT appearanceChanged();
     update();
+    // #204: told as setPosition() does; toggled() also when only isChecked() changes (position == positionCount - 1)
+    if (clamped) {
+        Q_EMIT positionChanged(d_ptr->m_position);
+    }
+    if (clamped || isChecked() != checkedBefore) {
+        Q_EMIT toggled(isChecked());
+        d_ptr->notifyPosition(this); // #183: with the new count, a change of the checked state (2) or of the value (3)
+    }
 }
 
 void IndustrialSwitch::setPosition(int position)

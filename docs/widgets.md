@@ -571,6 +571,10 @@ Live, scrolling multi-channel chart for acquisition data (`qiw::StripChart`). Gu
 Toggle or rocker switch (`qiw::IndustrialSwitch`).
 - **Types**: `SwitchType::ToggleLever` or `SwitchType::Rocker`.
 - **Positions**: 2 (`labelOff` / `labelOn`) or 3 (`labelOff` / `labelCenter` / `labelOn`), via `positionCount`.
+  A new `positionCount` that clamps the position (3 to 2 at position 2) or changes `isChecked()` (the last position)
+  is told as by `setPosition()` (#204): `positionChanged()` when the position changes, `toggled()` when the position
+  or `isChecked()` changes, and the accessibility event; a lever moving to the position removed stops on the clamped
+  one.
 - **Safety guard**: optional cover (`hasSafetyGuard`) that has to be opened (`isGuardOpen`, `guardToggled(bool)`)
   before the switch can be operated.
 - **Orientation**: `Qt::Vertical` or `Qt::Horizontal`.
