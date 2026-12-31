@@ -10,6 +10,7 @@
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
 #include "PrecisionTestUtils.h"
+#include "ScreenChangeTestUtils.h"
 #include "LabelInkTestUtils.h"
 #include "SkipTestUtils.h"
 #include "TextMetricsTestUtils.h"
@@ -233,29 +234,15 @@ DrawnDial drawnDialOf(IndustrialKnob &knob)
     return dial;
 }
 
-// A knob on a screen of another DPR: moving a window to another monitor, with no second monitor in the test
-class FakeDprKnob : public IndustrialKnob
+// A knob on a screen of another DPR: moving a window to another monitor, with no second monitor in the test. The
+// logical DPI stays that of the real screen, so only the DPR changes (ScreenChangeTestUtils.h)
+class FakeDprKnob : public ScreenChange::FakeScreen<IndustrialKnob>
 {
 public:
-    using IndustrialKnob::IndustrialKnob;
-    double fakeDpr{1.0};
-
-protected:
-    int metric(PaintDeviceMetric metric) const override
+    explicit FakeDprKnob(QWidget *parent = nullptr)
+        : FakeScreen(parent)
     {
-        if (metric == PdmDevicePixelRatio) {
-            return static_cast<int>(std::ceil(fakeDpr));
-        }
-        if (metric == PdmDevicePixelRatioScaled) {
-            return static_cast<int>(fakeDpr * devicePixelRatioFScale());
-        }
-#if QT_VERSION >= QT_VERSION_CHECK(6, 8, 0)
-        // From Qt 6.8 a DPR other than 1 and 2 is read from these two, not from the scaled one
-        if (metric == PdmDevicePixelRatioF_EncodedA || metric == PdmDevicePixelRatioF_EncodedB) {
-            return encodeMetricF(metric, fakeDpr);
-        }
-#endif
-        return IndustrialKnob::metric(metric);
+        fakeDpi.reset();
     }
 };
 
