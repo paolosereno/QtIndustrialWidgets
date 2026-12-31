@@ -31,6 +31,12 @@ public:
     static QRectF disabledMarkRect(const IndustrialSwitch &sw) {
         return IndustrialSwitchPrivate::disabledMarkRect(sw.calculateSwitchRect());
     }
+    // #204: where the lever is drawn (0 to positionCount() - 1, between two positions while it moves), and whether the
+    // animation of the lever runs
+    static double leverPosition(const IndustrialSwitch &sw) { return sw.d_ptr->m_currentPos; }
+    static bool leverAnimating(const IndustrialSwitch &sw) {
+        return sw.d_ptr->m_switchAnim->state() == QAbstractAnimation::Running;
+    }
 };
 
 } // namespace internal

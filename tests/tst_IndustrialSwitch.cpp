@@ -334,6 +334,9 @@ private Q_SLOTS:
     void accessibleClosedGuard();
     void accessibleEventsFollowThePosition_data();
     void accessibleEventsFollowThePosition();
+    void positionCountChangeNotifiesThePosition_data();
+    void positionCountChangeNotifiesThePosition();
+    void positionCountChangeStopsTheLeverOnTheClampedPosition();
     // #243: disabled
     void disabledDrawsTheMarkOnADisc_data();
     void disabledDrawsTheMarkOnADisc();
@@ -1232,6 +1235,100 @@ void tst_IndustrialSwitch::accessibleClosedGuard()
     QVERIFY(iface->state().readOnly);
     actions->doAction(QStringLiteral("Close guard")); // Not available: nothing happens
     QVERIFY(!sw.isGuardOpen());
+}
+
+namespace {
+// #204: the signals a switch emitted since \a position and \a toggled were made, as text: "position 1; toggled true"
+QString positionSignals(QSignalSpy &position, QSignalSpy &toggled)
+{
+    QStringList out;
+    for (const QList<QVariant> &args : std::as_const(position)) {
+        out << QStringLiteral("position %1").arg(args.at(0).toInt());
+    }
+    for (const QList<QVariant> &args : std::as_const(toggled)) {
+        out << QStringLiteral("toggled %1").arg(args.at(0).toBool() ? QStringLiteral("true") : QStringLiteral("false"));
+    }
+    position.clear();
+    toggled.clear();
+    return out.join(QStringLiteral("; "));
+}
+} // namespace
+
+void tst_IndustrialSwitch::positionCountChangeNotifiesThePosition_data()
+{
+    QTest::addColumn<int>("countBefore");
+    QTest::addColumn<int>("position");
+    QTest::addColumn<int>("countAfter");
+    QTest::addColumn<int>("expectedPosition");
+    QTest::addColumn<QString>("expectedSignals");
+    QTest::addColumn<QString>("expectedEvents");
+    // The position is clamped: as setPosition()
+    QTest::newRow("3 to 2 at position 2") << 3 << 2 << 2 << 1 << QStringLiteral("position 1; toggled true")
+                                          << QStringLiteral("checked");
+    // The position stays, isChecked() changes: toggled() alone (#204, decision of the maintainer)
+    QTest::newRow("3 to 2 at position 1") << 3 << 1 << 2 << 1 << QStringLiteral("toggled true") << QStringLiteral("checked");
+    QTest::newRow("2 to 3 at position 1") << 2 << 1 << 3 << 1 << QStringLiteral("toggled false") << QStringLiteral("value 1");
+    // Neither the position nor isChecked() changes: nothing
+    QTest::newRow("2 to 3 at position 0") << 2 << 0 << 3 << 0 << QString() << QString();
+    QTest::newRow("3 to 2 at position 0") << 3 << 0 << 2 << 0 << QString() << QString();
+}
+
+// #204 item 5: setPositionCount() that clamps the position, or changes isChecked() (position == positionCount() - 1),
+// tells it as setPosition() does: positionChanged() when the position changes, toggled() when the position or
+// isChecked() changes, and the accessibility event of the new count. Before, only appearanceChanged() was emitted,
+// so a connected slot or a screen reader kept the old state
+void tst_IndustrialSwitch::positionCountChangeNotifiesThePosition()
+{
+    QFETCH(int, countBefore);
+    QFETCH(int, position);
+    QFETCH(int, countAfter);
+    QFETCH(int, expectedPosition);
+    QFETCH(QString, expectedSignals);
+    QFETCH(QString, expectedEvents);
+    IndustrialSwitch sw;
+    sw.setAnimated(false);
+    sw.setPositionCount(countBefore);
+    sw.setPosition(position);
+    QCOMPARE(sw.position(), position);
+    QSignalSpy positionSpy(&sw, &IndustrialSwitch::positionChanged);
+    QSignalSpy toggledSpy(&sw, &IndustrialSwitch::toggled);
+    AccessibleEvents events(sw);
+
+    sw.setPositionCount(countAfter);
+    QCOMPARE(sw.positionCount(), countAfter);
+    QCOMPARE(sw.position(), expectedPosition);
+    QCOMPARE(sw.isChecked(), expectedPosition == countAfter - 1);
+    QCOMPARE(internal::IndustrialSwitchTestAccess::leverPosition(sw), static_cast<double>(expectedPosition));
+    QCOMPARE(positionSignals(positionSpy, toggledSpy), expectedSignals);
+    QCOMPARE(events.flush(), expectedEvents);
+}
+
+// #204 item 5: a count that removes the position the lever is moving to stops the animation on the clamped position;
+// the signals and the accessibility event tell that position once, and nothing follows when the animation would have
+// ended. Before, the animation went on to the removed position
+void tst_IndustrialSwitch::positionCountChangeStopsTheLeverOnTheClampedPosition()
+{
+    using Access = internal::IndustrialSwitchTestAccess;
+    IndustrialSwitch sw;
+    sw.setPositionCount(3);
+    QVERIFY(sw.isAnimated());
+    sw.setPosition(2); // The lever starts to move from 0 to 2
+    QVERIFY(Access::leverAnimating(sw));
+    QSignalSpy positionSpy(&sw, &IndustrialSwitch::positionChanged);
+    QSignalSpy toggledSpy(&sw, &IndustrialSwitch::toggled);
+    AccessibleEvents events(sw);
+
+    sw.setPositionCount(2);
+    QCOMPARE(sw.position(), 1);
+    QVERIFY(!Access::leverAnimating(sw));
+    QCOMPARE(Access::leverPosition(sw), 1.0);
+    QCOMPARE(positionSignals(positionSpy, toggledSpy), QStringLiteral("position 1; toggled true"));
+    QCOMPARE(events.flush(), QStringLiteral("checked"));
+
+    QTest::qWait(300); // Longer than the animation (130 ms) would have run
+    QCOMPARE(Access::leverPosition(sw), 1.0);
+    QCOMPARE(positionSignals(positionSpy, toggledSpy), QString());
+    QCOMPARE(events.flush(), QString());
 }
 
 void tst_IndustrialSwitch::accessibleEventsFollowThePosition_data()
