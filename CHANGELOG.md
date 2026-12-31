@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 Behaviour changes that can reach code using the library. The entries below give the details.
 
+- **`IndustrialSwitch::setPositionCount()` emits `positionChanged()` and `toggled()`** (#204) when it clamps the
+  position or changes `isChecked()`: slots connected to them now also run on a change of the count; check slots that
+  assume an operator or `setPosition()` behind them. See [IndustrialSwitch](docs/widgets.md#industrialswitch).
 - **`Compass`: the minimum size is no longer a fixed 110 × 110** (#226). It is `minimumSizeHint()`: 184 px at 96 dpi
   with DejaVu Sans 9 pt, more with a wider font or a higher logical DPI. A `Compass` in a tight layout gets larger:
   check the layouts that hold one. See [PR #275](https://github.com/paolosereno/QtIndustrialWidgets/pull/275).
@@ -78,6 +81,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **`IndustrialSwitch::setPositionCount()` tells the position it changes** (#204), as `setPosition()` does:
+  `positionChanged()` when it clamps the position, `toggled()` when the position or `isChecked()` changes, and the
+  accessibility event; a lever moving to the position removed stops on the clamped one. It emitted only
+  `appearanceChanged()`. See [IndustrialSwitch](docs/widgets.md#industrialswitch).
 - **`IndustrialKnob::setRange()` and `LinearGauge::setRange()` emit `valueChanged()` only when the value changes**
   (#204), as `IndustrialSlider::setRange()` does with `setpointChanged()` and `CircularBargraph`, `TankDisplay` with
   `valueChanged()`; they emitted it at every range change. See [Controls](docs/widgets.md#controls) and
