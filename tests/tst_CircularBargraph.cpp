@@ -14,6 +14,7 @@
 
 #include <memory>
 #include "internal/CircularBargraphSegments.h"
+#include "RangeOrderTestUtils.h"
 #include <QtCore/QHash>
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QImage>
@@ -558,6 +559,8 @@ private Q_SLOTS:
     void outOfRangeReadoutShowsTheInput();
     void podDrawnAtEverySize_data();
     void podDrawnAtEverySize();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 void tst_CircularBargraph::defaultValues()
@@ -1815,6 +1818,25 @@ void tst_CircularBargraph::widgetFontAcrossADpiChange()
     const QFont font = factor == 0.0 ? FontTest::otherFont(QApplication::font()) : FontTest::scaledFont(factor);
     FontDpi::checkWidgetFontAcrossDpiChangeAfterADiscardedDrawing<CircularBargraph>(
         fontDpiCases(), dpr, dpi, font, [](CircularBargraph &b) { (void)FontTest::render(b); });
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_CircularBargraph::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_CircularBargraph::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<CircularBargraph>();
+        w->setRange(0, 100);
+        w->setPeakHoldEnabled(true);
+        w->setValue(50);
+        return w;
+    };
+    RangeOrderTest::check<CircularBargraph>(make, RangeOrderTest::Accessors<CircularBargraph>{&CircularBargraph::setMinimum, &CircularBargraph::setMaximum, &CircularBargraph::setRange, &CircularBargraph::minimum, &CircularBargraph::maximum, "rangeChanged"});
 }
 
 QTEST_MAIN(tst_CircularBargraph)

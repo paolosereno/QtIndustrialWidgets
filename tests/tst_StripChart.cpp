@@ -13,6 +13,7 @@
 #include <internal/M4Decimator.h>
 #include "StripChartTestUtils.h"
 #include "TestDateTime.h"
+#include "RangeOrderTestUtils.h"
 #include <QtCore/QRegularExpression>
 #include <QtGui/QPixmap>
 #include <QtGui/QPainter>
@@ -126,6 +127,8 @@ private Q_SLOTS:
     void legendHasNoNegativeZero_data();
     void legendHasNoNegativeZero();
     void absoluteSecondsLabelsHaveNoNegativeZero();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 void tst_StripChart::defaultValues()
@@ -3383,6 +3386,23 @@ void tst_StripChart::widgetFontAcrossADpiChange()
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_StripChart::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_StripChart::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<StripChart>();
+        w->setYRange(0, 100);
+        return w;
+    };
+    RangeOrderTest::check<StripChart>(make, RangeOrderTest::Accessors<StripChart>{&StripChart::setYMinimum, &StripChart::setYMaximum, &StripChart::setYRange, &StripChart::yMinimum, &StripChart::yMaximum, "yRangeChanged"});
 }
 
 QTEST_MAIN(tst_StripChart)

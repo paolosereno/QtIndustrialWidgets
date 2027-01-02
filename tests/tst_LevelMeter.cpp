@@ -23,6 +23,7 @@
 
 #include "internal/LevelMeterLayout.h"
 #include "internal/LinearGaugeScale.h"
+#include "RangeOrderTestUtils.h"
 
 using namespace QtIndustrialWidgets;
 using HatchTest::hatchError;
@@ -456,6 +457,8 @@ private Q_SLOTS:
     void cacheTextsAtTheWidgetDpi();
     void cacheTextsAfterADpiChange_data();
     void cacheTextsAfterADpiChange();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 void tst_LevelMeter::defaultValues()
@@ -1487,6 +1490,25 @@ void tst_LevelMeter::cacheTextsAfterADpiChange()
     QFETCH(int, dpi);
     QFETCH(bool, fontFollows);
     FontDpi::checkCacheTextsAfterADpiChange<LevelMeter>(cacheTextCases(), dpr, dpi, fontFollows, drawAgain);
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_LevelMeter::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_LevelMeter::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<LevelMeter>();
+        w->setRange(0, 100);
+        w->setChannelCount(2);
+        w->setValues({50, -20});
+        return w;
+    };
+    RangeOrderTest::check<LevelMeter>(make, RangeOrderTest::Accessors<LevelMeter>{&LevelMeter::setMinimum, &LevelMeter::setMaximum, &LevelMeter::setRange, &LevelMeter::minimum, &LevelMeter::maximum, "rangeChanged"});
 }
 
 QTEST_MAIN(tst_LevelMeter)

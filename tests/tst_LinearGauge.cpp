@@ -27,6 +27,7 @@
 #include "internal/LinearGaugeScale.h"
 #include "internal/LinearGaugeTestAccess.h"
 #include "internal/NumberFormat.h"
+#include "RangeOrderTestUtils.h"
 
 #include <algorithm>
 
@@ -103,6 +104,8 @@ private Q_SLOTS:
     void longOutOfRangeReadoutStaysInThePod();
     void unitShownForAnInvalidInput();
     void initialValueFollowsTheRange();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 namespace {
@@ -1936,6 +1939,24 @@ void tst_LinearGauge::widgetFontAcrossADpiChange()
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_LinearGauge::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_LinearGauge::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<LinearGauge>();
+        w->setRange(0, 100);
+        w->setValue(50);
+        return w;
+    };
+    RangeOrderTest::check<LinearGauge>(make, RangeOrderTest::Accessors<LinearGauge>{&LinearGauge::setMinimum, &LinearGauge::setMaximum, &LinearGauge::setRange, &LinearGauge::minimum, &LinearGauge::maximum, "rangeChanged"});
 }
 
 QTEST_MAIN(tst_LinearGauge)

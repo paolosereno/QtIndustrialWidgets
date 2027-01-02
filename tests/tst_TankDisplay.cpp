@@ -22,6 +22,7 @@
 #include "ReadoutInkTestUtils.h"
 #include "ReadoutTestUtils.h"
 #include "ScreenChangeTestUtils.h"
+#include "RangeOrderTestUtils.h"
 
 #include <QtGui/QFontMetricsF>
 #include <QtGui/QImage>
@@ -82,6 +83,8 @@ private Q_SLOTS:
     void screenChangeOfAVisibleTankDisplay_data();
     void screenChangeOfAVisibleTankDisplay();
     void nonFiniteInput();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 namespace {
@@ -1390,6 +1393,26 @@ void tst_TankDisplay::widgetFontAcrossADpiChange()
     QFETCH(double, dpr);
     QFETCH(int, dpi);
     FontDpi::checkWidgetFontAcrossDpiChange(fontDpiCases(), dpr, dpi);
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_TankDisplay::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_TankDisplay::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<TankDisplay>();
+        w->setRange(0, 100);
+        w->setLowLimit(20);
+        w->setHighLimit(80);
+        w->setValue(50);
+        return w;
+    };
+    RangeOrderTest::check<TankDisplay>(make, RangeOrderTest::Accessors<TankDisplay>{&TankDisplay::setMinimum, &TankDisplay::setMaximum, &TankDisplay::setRange, &TankDisplay::minimum, &TankDisplay::maximum, "rangeChanged"});
 }
 
 QTEST_MAIN(tst_TankDisplay)
