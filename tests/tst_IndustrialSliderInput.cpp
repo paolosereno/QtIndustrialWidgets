@@ -13,6 +13,8 @@
 #include "internal/IndustrialSliderLayout.h"
 #include "internal/IndustrialSliderTestAccess.h"
 #include "AccessibleEventLog.h"
+#include "AccessibleStepCases.h"
+#include "internal/StepGrid.h"
 #include "ActionTestUtils.h"
 #include "internal/RadialGaugeLayout.h"
 #include "internal/ValueStateDrawing.h"
@@ -91,6 +93,10 @@ private Q_SLOTS:
     void accessibleNameHasNoFallback();
     void accessibleFocusState();
     void accessibleSetValueIsOperatorInput();
+    void accessibleSetpointGoesToTheStep_data() { AccessibleStepCases::addRows(); }
+    void accessibleSetpointGoesToTheStep();
+    void valueOnTheStep_data();
+    void valueOnTheStep();
     void accessibleEventsFollowTheSetpoint();
     void accessibleEventsFollowTheDeviationState();
     void accessibleEventsFollowTheFeedbackState();
@@ -1743,6 +1749,57 @@ void tst_IndustrialSliderInput::accessibleFocusState()
 // #183: a setpoint set by assistive technology is operator input: bound by the setpoint limits (from outside them,
 // only towards them), ignored in read-only, and committed; a value that changes nothing or is not a finite number
 // commits nothing
+// #204 item 11: a setpoint set by assistive technology goes to the step grid as a drag does (AccessibleStepCases.h)
+void tst_IndustrialSliderInput::accessibleSetpointGoesToTheStep()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(double, step);
+    QFETCH(double, start);
+    QFETCH(double, proposed);
+    QFETCH(double, expected);
+    IndustrialSlider s;
+    s.setRange(minimum, maximum);
+    s.setStep(step);
+    s.setSetpoint(start);
+    QCOMPARE(s.setpoint(), start);
+    QAccessible::queryAccessibleInterface(&s)->valueInterface()->setCurrentValue(proposed);
+    QCOMPARE(s.setpoint(), expected);
+}
+
+void tst_IndustrialSliderInput::valueOnTheStep_data()
+{
+    QTest::addColumn<double>("proposed");
+    QTest::addColumn<double>("minimum");
+    QTest::addColumn<double>("step");
+    QTest::addColumn<double>("low");
+    QTest::addColumn<double>("high");
+    QTest::addColumn<double>("expected");
+    QTest::newRow("nearest grid point above") << 43.0 << 0.0 << 5.0 << 0.0 << 100.0 << 45.0;
+    QTest::newRow("nearest grid point below") << 42.0 << 0.0 << 5.0 << 0.0 << 100.0 << 40.0;
+    QTest::newRow("halfway between two grid points") << 42.5 << 0.0 << 5.0 << 0.0 << 100.0 << 45.0;
+    QTest::newRow("high end nearer than the grid") << 97.0 << 0.0 << 5.0 << 0.0 << 98.0 << 98.0;
+    QTest::newRow("low end nearer than the grid") << 1.0 << 0.0 << 5.0 << 0.5 << 100.0 << 0.5;
+    QTest::newRow("grid from the minimum") << 10.0 << 3.0 << 5.0 << 3.0 << 100.0 << 8.0;
+    QTest::newRow("tie of a grid point and an end") << 99.0 << 3.0 << 5.0 << 3.0 << 100.0 << 98.0;
+    QTest::newRow("no grid point inside, tie of the ends") << 2.0 << 0.0 << 10.0 << 1.0 << 3.0 << 1.0;
+    QTest::newRow("grid point outside the interval not taken") << 4.0 << 0.0 << 10.0 << 1.0 << 6.0 << 6.0;
+    QTest::newRow("fine step") << 0.36 << 0.0 << 0.1 << 0.0 << 1.0 << 0.4;
+}
+
+// #204 item 11: the choice among the grid points minimum + k·step inside [low, high] and the two ends, shared by the
+// drag (#244) and by assistive technology
+void tst_IndustrialSliderInput::valueOnTheStep()
+{
+    QFETCH(double, proposed);
+    QFETCH(double, minimum);
+    QFETCH(double, step);
+    QFETCH(double, low);
+    QFETCH(double, high);
+    QFETCH(double, expected);
+    QCOMPARE(internal::valueOnTheStep(proposed, minimum, step, low, high), expected);
+}
+
 void tst_IndustrialSliderInput::accessibleSetValueIsOperatorInput()
 {
     IndustrialSlider s;

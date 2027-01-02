@@ -7,6 +7,7 @@
 
 #include "ScaleLabelCases.h"
 #include "AccessibleEventLog.h"
+#include "AccessibleStepCases.h"
 #include "ActionTestUtils.h"
 #include "FontDpiTestUtils.h"
 #include "FontTestUtils.h"
@@ -1074,6 +1075,9 @@ private Q_SLOTS:
     void accessibleNameHasNoFallback();
     void accessibleFocusState();
     void accessibleSetValueIsOperatorInput();
+    void accessibleValueGoesToTheStep_data() { AccessibleStepCases::addRows(); }
+    void accessibleValueGoesToTheStep();
+    void accessibleValueInDiscreteModeGoesToAPosition();
     void accessibleEventsFollowTheValue();
 };
 
@@ -4731,6 +4735,38 @@ void tst_IndustrialKnob::accessibleFocusState()
 // #183: a value set by assistive technology is operator input: bound by the value limits, ignored in read-only, and
 // committed (valueChanged() and valueCommitted()); a value that changes nothing, or that is not a finite number,
 // commits nothing
+// #204 item 11: a value set by assistive technology goes to the step grid as a drag does (AccessibleStepCases.h)
+void tst_IndustrialKnob::accessibleValueGoesToTheStep()
+{
+    QFETCH(double, minimum);
+    QFETCH(double, maximum);
+    QFETCH(double, step);
+    QFETCH(double, start);
+    QFETCH(double, proposed);
+    QFETCH(double, expected);
+    IndustrialKnob knob;
+    knob.setRange(minimum, maximum);
+    knob.setStep(step);
+    knob.setValue(start);
+    QCOMPARE(knob.value(), start);
+    QAccessible::queryAccessibleInterface(&knob)->valueInterface()->setCurrentValue(proposed);
+    QCOMPARE(knob.value(), expected);
+}
+
+// #204 item 11: in Discrete mode the value goes to the nearest position, as before; the step does not apply
+void tst_IndustrialKnob::accessibleValueInDiscreteModeGoesToAPosition()
+{
+    IndustrialKnob knob;
+    knob.setRange(0.0, 100.0);
+    knob.setStep(5.0);
+    knob.setMode(IndustrialKnob::KnobMode::Discrete); // 5 positions: 0, 25, 50, 75, 100
+    knob.setValue(0.0);
+    QAccessible::queryAccessibleInterface(&knob)->valueInterface()->setCurrentValue(43.0);
+    QCOMPARE(knob.value(), 50.0);
+    QAccessible::queryAccessibleInterface(&knob)->valueInterface()->setCurrentValue(63.0);
+    QCOMPARE(knob.value(), 75.0);
+}
+
 void tst_IndustrialKnob::accessibleSetValueIsOperatorInput()
 {
     IndustrialKnob knob;
