@@ -9,6 +9,7 @@
 // Private state of IndustrialSlider (d-pointer), #180. Internal: never installed.
 
 #include <QtIndustrialWidgets/IndustrialSlider.h>
+#include "internal/StepGrid.h"
 
 #include "internal/PanelFonts.h"
 #include "internal/IndustrialSliderLayout.h"
@@ -125,6 +126,13 @@ public:
         const double low = std::min(limitLow(), m_setpoint);
         const double high = std::max(limitHigh(), m_setpoint);
         return std::clamp(proposed, low, high);
+    }
+    // #204: where assistive technology that asks for \a proposed takes the setpoint: operatorTarget(), then the nearest
+    // point of the step grid or end of the interval allowed (internal::valueOnTheStep()), as a drag (#244)
+    [[nodiscard]] double accessibleTarget(double proposed) const
+    {
+        return internal::valueOnTheStep(operatorTarget(proposed), m_minimum, m_step, std::min(limitLow(), m_setpoint),
+                                        std::max(limitHigh(), m_setpoint));
     }
     // Ends the drag or the key action that is running, if any, and emits setpointCommitted() if the setpoint is not
     // the one it started from

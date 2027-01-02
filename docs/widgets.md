@@ -434,7 +434,11 @@ Rotary knob (`qiw::IndustrialKnob`).
     Home/End go to the first and last of them.
 - **Focus and accessibility** (the [rules for controls](#controls), #183): a solid focus ring in `textColor`, just
   outside the grip. Accessible role `Dial`; the value text is the readout, `POS n` in Discrete mode; the step is
-  `step` in Continuous mode and the size of a detent in Discrete mode.
+  `step` in Continuous mode and the size of a detent in Discrete mode. A value set by assistive technology goes to
+  the step as a drag does (#204): the nearest of `minimum + k·step` inside the interval allowed and the two ends of
+  that interval, a point of the step on a tie with an end (step 5: 43 gives 45; on 0–98, 97 gives 98). A value off
+  the step proposed again goes to the nearest point, unless it is an end. In Discrete mode it goes to the nearest
+  position, as before.
 - **Rendering**: the knob has a serrated grip of 32 teeth; ticks and scale are cached, so a rotation redraws only the
   moving parts.
 - **Non-finite input** (#151, #182): the knob is an input control and has no value state. `setValue()` rejects NaN and
@@ -484,7 +488,9 @@ damper, a speed reference) and the position the actuator reports, on one scale.
   #240); a new position that leaves both states as they are sends none, so a position updated at a high rate does not
   flood assistive technology. Known limitation: assistive
   technology reads the position and the deviation from the value text only, since the Qt value interface has a single
-  value, the setpoint.
+  value, the setpoint. A setpoint set by assistive technology goes to the step as a drag does (#204): the nearest of
+  `minimum + k·step` inside the interval allowed and the two ends of that interval, a point of the step on a tie with
+  an end; a setpoint off the step proposed again goes to the nearest point, unless it is an end.
 
 ## ThumbwheelSwitch
 

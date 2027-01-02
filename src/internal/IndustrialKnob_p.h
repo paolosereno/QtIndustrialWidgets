@@ -443,6 +443,17 @@ public:
         return target;
     }
 
+    // #204: where assistive technology that asks for \a proposed takes the value: operatorTarget(), then, in Continuous
+    // mode, the nearest point of the step grid or end of the interval allowed (internal::valueOnTheStep())
+    double accessibleTarget(double proposed) const
+    {
+        const double target = operatorTarget(proposed);
+        if (m_mode == IndustrialKnob::KnobMode::Discrete && m_discreteSteps > 1) {
+            return target;
+        }
+        return internal::valueOnTheStep(target, m_minimum, m_step, std::min(limitLow(), m_value),
+                                        std::max(limitHigh(), m_value));
+    }
     // #244: where a drag that asks for \a proposed takes the value: operatorTarget(), then, in Continuous mode, the step
     // grid (internal::dragValueOnTheStep()) from the value at the start of the drag
     double dragTarget(double proposed) const
