@@ -63,6 +63,19 @@ in `textColor`, which colours the scale labels and is dark in a light theme. `In
 and zone colours, in the gallery's dark and light styling, every readout state has a contrast of at least 4.5:1
 (WCAG 2.x) against its pod (`tests/tst_ReadoutContrast.cpp`).
 
+**Setting the range** (#204), the same for `RadialGauge`, `LinearGauge`, `CircularBargraph`, `TankDisplay`,
+`LevelMeter` and `StripChart` (`setYMinimum()`, `setYMaximum()`): the range needs `minimum < maximum`, and
+`setMinimum()` and `setMaximum()` give the same range in either order, as in `QAbstractSlider`, so a `.ui` file or a
+style sheet may set them in any order:
+- a minimum at or above the maximum moves the maximum, and a maximum at or below the minimum moves the minimum, both
+  keeping the span in force: on 0–100, `setMinimum(200)` gives 200–300 and `setMaximum(-50)` gives −150 to −50, so
+  `setMinimum(200)` then `setMaximum(300)` and `setMaximum(300)` then `setMinimum(200)` both give 200–300;
+- the new range goes through `setRange()` (`setYRange()`), with its effects: the value is classified again against it
+  and clamped, peak hold and limit states follow, and `rangeChanged()` is emitted once;
+- a call whose moved range is not finite, or has lost its span to rounding, is ignored, as a non-finite bound (NaN,
+  ±Inf) and `setRange()` with `minimum >= maximum` are: on 0–100, `setMinimum(1e308)` and `setMinimum(DBL_MAX)` change
+  nothing.
+
 ## Controls {#controls}
 
 Rules shared by the widgets that set a value (#182). They apply to `IndustrialKnob`, `IndustrialSlider` and
@@ -268,6 +281,8 @@ Circular gauge for speed, pressure, temperature and similar values (`qiw::Radial
   twice as large, at 96 dpi with DejaVu Sans 9 pt. Every guarantee of the minimum holds from it up.
 - **Rendering**: the static scale is cached in a pixmap and rebuilt on geometry or appearance changes; a value change
   redraws the needle and the display.
+- **Range order** (#204): `setMinimum()` and `setMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Value state** (#151): `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid` (the
   `QtIndustrialWidgets::ValueState` enum), with `valueStateChanged()`; `rawValue()` keeps the unclamped input, and a
   range change classifies it again. Before the first `setValue()` there is no input: the initial value (0) follows
@@ -294,6 +309,8 @@ Bar gauge and thermometer (`qiw::LinearGauge`).
 - **Scale and display**: major and minor ticks with labels (`scaleVisible`), optional digital display with `precision`
   and `unit`. On a horizontal gauge the end labels stay inside the scale; on a vertical one every label is centred on
   its tick, and the end labels move only to stay off the display and inside the widget (#37).
+- **Range order** (#204): `setMinimum()` and `setMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Value state** (#151): `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid`, with
   `valueStateChanged()`; `rawValue()` keeps the unclamped input, and a range change classifies it again. Before the
   first `setValue()` the initial value (0) follows the range, as in `RadialGauge`.
@@ -564,6 +581,8 @@ Live, scrolling multi-channel chart for acquisition data (`qiw::StripChart`). Gu
   `horizontalDivisions` is a hint: at most that many divisions, on the smallest round step not below
   span / `horizontalDivisions`, and fewer when the plot is too short for a label per division. The lines at the
   minimum and the maximum frame the plot and have a label only when they fall on the step.
+- **Range order** (#204): `setYMinimum()` and `setYMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Autoscale**: optional; the range grows at once to include new values and shrinks only after 30 consecutive
   recomputations in which the data spans less than half of it.
 - **Channels**: independent channels with name, colour, pen width and visibility, and a legend (`legendVisible`).
@@ -637,6 +656,8 @@ Multi-channel level meter (`qiw::LevelMeter`).
 - **Texts and screens** (#282): the title, the channel labels, the scale labels and the unit are measured, and drawn
   into a cached background, at the logical DPI of the widget, also on a screen whose logical DPI differs from that of
   the primary screen. The size hints follow a change of screen, and the layout is told.
+- **Range order** (#204): `setMinimum()` and `setMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Value state, per channel** (#151): `valueState(int)` reports `Valid`, `Underrange`, `Overrange` or `Invalid`, with
   `valueStateChanged(int, ValueState)`; `rawValue(int)` keeps the unclamped input, and a range change classifies it
   again. Before the first `setValue()` of a channel its initial value follows the range. A channel that does not
@@ -753,6 +774,8 @@ Bargraph of curved segments on an arc (`qiw::CircularBargraph`).
   180 to 700 px. A longer readout fills the pod sooner and grows less: `50.0 %` at least 1.16 times, `2400 RPM` at
   least 1.05 times, `10000.00 %` and `▲ 120.0` not at all (they already fill the pod with the application font).
   Without fonts the boxes that Qt draws fill the pod with the application font, and the readout hardly grows.
+- **Range order** (#204): `setMinimum()` and `setMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Value state**: `valueState()` reports `Valid`, `Underrange`, `Overrange` or `Invalid`. Out-of-range inputs
   (including ±Inf) are shown at the range bound with the end segment blinking; the readout follows the common rule
   above (`▲ 120.0`, `>100.0` for +Inf). A NaN input is shown as `Invalid` (all segments unlit, readout `---`).
@@ -793,6 +816,8 @@ Level indicator for tanks and silos (`qiw::TankDisplay`, #152).
 - **No value until the first `setValue()`**: unlike the gauges, which start at their minimum as `Valid`, a new
   `TankDisplay` starts `Invalid` (`value()` and `rawValue()` NaN, the vessel hatched, the readout `---`) with
   `limitState()` `Unknown`, so that a level that was never read is never shown as a level.
+- **Range order** (#204): `setMinimum()` and `setMaximum()` give the same range in either order; a bound past the
+  other moves it, keeping the span (setting the range, at the top of this page).
 - **Value state**: as the other gauges (#151). Out-of-range inputs and ±Inf fill to the end of the scale and the
   readout shows the input after a triangle; a NaN input empties the vessel, hatches it and shows `---`.
 - **Colours**: `contentColor`, `vesselColor` (the wall; the empty inside is a dark shade of it in every theme),
