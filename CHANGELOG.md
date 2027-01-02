@@ -81,6 +81,10 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **`IndustrialKnob`, `IndustrialSlider`: a value set by assistive technology goes to the step** (#204), as a drag does
+  (#244): the nearest of `minimum + k·step` inside the interval allowed and the two ends of that interval; it was
+  applied as it came. See [IndustrialKnob](docs/widgets.md#industrialknob) and
+  [IndustrialSlider](docs/widgets.md#industrialslider).
 - **`IndustrialSwitch::setPositionCount()` tells the position it changes** (#204), as `setPosition()` does:
   `positionChanged()` when it clamps the position, `toggled()` when the position or `isChecked()` changes, and the
   accessibility event; a lever moving to the position removed stops on the clamped one. It emitted only
