@@ -119,8 +119,8 @@ void check(Make make, const Accessors<W> &a)
     QCOMPARE(reported, ranges);
 
     for (std::size_t i = 0; i < spies.size(); ++i) {
-        const QList<QList<QVariant>> emitted = *spies[i];
-        const QList<QList<QVariant>> expectedEmitted = *referenceSpies[i];
+        const QList<QList<QVariant>> &emitted = *spies[i];
+        const QList<QList<QVariant>> &expectedEmitted = *referenceSpies[i];
         QVERIFY2(emitted == expectedEmitted,
                  qPrintable(QStringLiteral("%1: %2 emissions, setRange() gives %3")
                                 .arg(QString::fromLatin1(names.at(int(i))))
