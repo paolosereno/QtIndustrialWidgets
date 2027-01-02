@@ -10,6 +10,7 @@
 #include "internal/NumberFormat.h"
 #include "internal/PanelFonts.h"
 #include "internal/RadialGaugeLayout.h"
+#include "internal/RangeOrder.h"
 #include "internal/TankDisplayLayout.h"
 #include "internal/ValueClassification.h"
 #include "internal/ValueStateDrawing.h"
@@ -328,12 +329,16 @@ void TankDisplay::setValue(double value)
 
 void TankDisplay::setMinimum(double min)
 {
-    setRange(min, d_ptr->m_maximum);
+    // #204: at or above the maximum, the maximum follows, keeping the span
+    const internal::Range range = internal::rangeWithMinimum(min, d_ptr->m_minimum, d_ptr->m_maximum);
+    setRange(range.minimum, range.maximum);
 }
 
 void TankDisplay::setMaximum(double max)
 {
-    setRange(d_ptr->m_minimum, max);
+    // #204: at or below the minimum, the minimum follows, keeping the span
+    const internal::Range range = internal::rangeWithMaximum(max, d_ptr->m_minimum, d_ptr->m_maximum);
+    setRange(range.minimum, range.maximum);
 }
 
 void TankDisplay::setRange(double min, double max)

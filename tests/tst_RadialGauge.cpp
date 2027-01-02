@@ -38,6 +38,7 @@
 #include "internal/RadialGaugeLayout.h"
 #include "internal/RadialGaugeTestAccess.h"
 #include "internal/ValueClassification.h"
+#include "RangeOrderTestUtils.h"
 
 using namespace QtIndustrialWidgets;
 using namespace ReadoutTest;
@@ -530,6 +531,8 @@ private Q_SLOTS:
     void longOutOfRangeReadoutStaysInThePod();
     void unitShownForAnInvalidInput();
     void initialValueFollowsTheRange();
+    void rangeOrder_data();
+    void rangeOrder();
 };
 
 void tst_RadialGauge::initTestCase()
@@ -2864,6 +2867,24 @@ void tst_RadialGauge::scaleLabelsFollowThePrecision()
     }
     const std::set<QString> labels(expected.cbegin(), expected.cend());
     QCOMPARE(QStringList(measured.cbegin(), measured.cend()), QStringList(labels.cbegin(), labels.cend()));
+}
+
+// #204 item 4: setMinimum() and setMaximum() give the same range in either order: a bound past the other moves it,
+// keeping the span, with the effects of setRange(); a range that is not finite or has lost its span is ignored
+void tst_RadialGauge::rangeOrder_data()
+{
+    RangeOrderTest::addRows();
+}
+
+void tst_RadialGauge::rangeOrder()
+{
+    const auto make = [] {
+        auto w = std::make_unique<RadialGauge>();
+        w->setRange(0, 100);
+        w->setValue(50);
+        return w;
+    };
+    RangeOrderTest::check<RadialGauge>(make, RangeOrderTest::Accessors<RadialGauge>{&RadialGauge::setMinimum, &RadialGauge::setMaximum, &RadialGauge::setRange, &RadialGauge::minimum, &RadialGauge::maximum, "rangeChanged"});
 }
 
 QTEST_MAIN(tst_RadialGauge)

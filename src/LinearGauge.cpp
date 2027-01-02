@@ -8,6 +8,7 @@
 #include "internal/LinearGauge_p.h"
 #include "internal/LinearGaugeScale.h"
 #include "internal/NumberFormat.h"
+#include "internal/RangeOrder.h"
 #include "internal/ValueClassification.h"
 #include "internal/ValueStateDrawing.h"
 
@@ -119,12 +120,16 @@ void LinearGauge::setValue(double val)
 
 void LinearGauge::setMinimum(double min)
 {
-    setRange(min, d_ptr->m_maximum);
+    // #204: at or above the maximum, the maximum follows, keeping the span
+    const internal::Range range = internal::rangeWithMinimum(min, d_ptr->m_minimum, d_ptr->m_maximum);
+    setRange(range.minimum, range.maximum);
 }
 
 void LinearGauge::setMaximum(double max)
 {
-    setRange(d_ptr->m_minimum, max);
+    // #204: at or below the minimum, the minimum follows, keeping the span
+    const internal::Range range = internal::rangeWithMaximum(max, d_ptr->m_minimum, d_ptr->m_maximum);
+    setRange(range.minimum, range.maximum);
 }
 
 void LinearGauge::setRange(double min, double max)

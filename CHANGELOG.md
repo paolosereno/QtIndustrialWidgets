@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 Behaviour changes that can reach code using the library. The entries below give the details.
 
+- **`setMinimum()` / `setMaximum()` past the other bound now move it** (#204) in `RadialGauge`, `LinearGauge`,
+  `CircularBargraph`, `TankDisplay`, `LevelMeter` and `StripChart` (`setYMinimum()` / `setYMaximum()`), keeping the
+  span; these calls were ignored. Check code that relied on them doing nothing; a moved range that is not representable
+  is still ignored. See [Widgets](docs/widgets.md#widgets) (setting the range).
 - **`IndustrialSwitch::setPositionCount()` emits `positionChanged()` and `toggled()`** (#204) when it clamps the
   position or changes `isChecked()`: slots connected to them now also run on a change of the count; check slots that
   assume an operator or `setPosition()` behind them. See [IndustrialSwitch](docs/widgets.md#industrialswitch).
@@ -81,6 +85,9 @@ Behaviour changes that can reach code using the library. The entries below give 
   Designer, `.ui` files and `setProperty()`. See [Controls](docs/widgets.md#controls).
 
 ### Changed
+- **`setMinimum()` and `setMaximum()` give the same range in either order** (#204), in `RadialGauge`, `LinearGauge`,
+  `CircularBargraph`, `TankDisplay`, `LevelMeter` and `StripChart`: a bound at or past the other moves it, keeping the
+  span (`setMinimum(200)` on 0–100 gives 200–300). See [Widgets](docs/widgets.md#widgets) (setting the range).
 - **`IndustrialKnob`, `IndustrialSlider`: a value set by assistive technology goes to the step** (#204), as a drag does
   (#244): the nearest of `minimum + k·step` inside the interval allowed and the two ends of that interval; it was
   applied as it came. See [IndustrialKnob](docs/widgets.md#industrialknob) and

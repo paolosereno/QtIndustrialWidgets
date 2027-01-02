@@ -11,6 +11,7 @@
 #include "internal/M4Decimator.h"
 #include "internal/StripChartGeometry.h"
 #include "internal/DecimatedTrace.h"
+#include "internal/RangeOrder.h"
 
 #include <QtGui/QPainter>
 #include <QtGui/QPainterPath>
@@ -561,12 +562,16 @@ void StripChart::setCapacity(int count)
 
 void StripChart::setYMinimum(double min)
 {
-    setYRange(min, d_ptr->m_yMaximum);
+    // #204: at or above the maximum, the maximum follows, keeping the span
+    const internal::Range range = internal::rangeWithMinimum(min, d_ptr->m_yMinimum, d_ptr->m_yMaximum);
+    setYRange(range.minimum, range.maximum);
 }
 
 void StripChart::setYMaximum(double max)
 {
-    setYRange(d_ptr->m_yMinimum, max);
+    // #204: at or below the minimum, the minimum follows, keeping the span
+    const internal::Range range = internal::rangeWithMaximum(max, d_ptr->m_yMinimum, d_ptr->m_yMaximum);
+    setYRange(range.minimum, range.maximum);
 }
 
 void StripChart::setYRange(double min, double max)
